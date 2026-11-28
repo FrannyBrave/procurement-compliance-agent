@@ -50,6 +50,9 @@ class RunResult:
     duration_s: float = 0.0
     started_at: str = ""
     error: str = ""
+    execution_mode: str = "live"
+    dataset_id: str = "baseline"
+    audit_scope: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -70,12 +73,18 @@ def run_agent(task: str, mode: str = "ask", state: RunState | None = None,
               on_event: Callable[[dict], None] | None = None,
               model: str = config.MODEL, effort: str = config.EFFORT,
               max_tool_calls: int = config.MAX_TOOL_CALLS, max_cost_usd: float = config.MAX_COST_USD,
-              client: anthropic.Anthropic | None = None) -> RunResult:
-    client = client or anthropic.Anthropic()
+              client: anthropic.Anthropic | None = None,
+              dataset_id: str = "baseline", audit_scope: dict | None = None) -> RunResult:
+    if client is None:
+        allowed, reason = config.live_execution_allowed()
+        if not allowed:
+            raise PermissionError(reason)
+        client = anthropic.Anthropic()
     state = state or RunState()
     result = RunResult(run_id=f"{mode}-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}", mode=mode,
                        task=task, model=model, effort=effort,
-                       started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                       started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                       execution_mode="live", dataset_id=dataset_id, audit_scope=audit_scope or {})
     t_start = time.monotonic()
     messages: list[dict] = [{"role": "user", "content": task}]
     out_of_budget = False
@@ -157,10 +166,16 @@ def run_agent(task: str, mode: str = "ask", state: RunState | None = None,
                                      "content": content, "is_error": is_error})
             messages.append({"role": "user", "content": tool_results})
 
+    except anthropic.RateLimitError as e:
+        result.status, result.error = "error", f"Rate limit exceeded: {e}"
+    except anthropic.APITimeoutError as e:
+        result.status, result.error = "error", f"API timeout: {e}"
     except anthropic.APIStatusError as e:
         result.status, result.error = "error", f"API error {e.status_code}: {e.message}"
     except anthropic.APIConnectionError as e:
         result.status, result.error = "error", f"Connection error: {e}"
+    except KeyboardInterrupt:
+        result.status, result.error = "interrupted", "Run interrupted before completion."
 
     result.findings = list(state.findings.values())
     result.drafts = state.drafts
@@ -178,8 +193,20 @@ def save_run(result: RunResult) -> str:
     return str(path)
 
 
-def run_audit(**kwargs) -> RunResult:
-    return run_agent(prompts.AUDIT_TASK, mode="audit", **kwargs)
+def run_audit(issue_types: list[str] | None = None, supplier_ids: list[str] | None = None,
+              date_from: str = "", date_to: str = "", state: RunState | None = None, **kwargs) -> RunResult:
+    state = state or RunState()
+    if issue_types:
+        state.allowed_issue_types = list(issue_types)
+    scope = {
+        "issue_types": list(issue_types) if issue_types else [],
+        "supplier_ids": list(supplier_ids) if supplier_ids else [],
+        "date_from": date_from,
+        "date_to": date_to,
+    }
+    task = prompts.audit_task(issue_types=issue_types, supplier_ids=supplier_ids,
+                              date_from=date_from, date_to=date_to)
+    return run_agent(task, mode="audit", state=state, audit_scope=scope, **kwargs)
 
 
 def run_ask(question: str, state: RunState | None = None, **kwargs) -> RunResult:

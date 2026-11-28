@@ -9,9 +9,10 @@ Design rules:
 
 from __future__ import annotations
 
-import json
-import re
 from dataclasses import dataclass, field
+import json
+from pathlib import Path
+import re
 
 from . import config, db
 from .verify import ISSUE_TYPES, load_terms, verify_finding
@@ -27,6 +28,8 @@ class RunState:
     findings: dict[str, dict] = field(default_factory=dict)
     drafts: list[dict] = field(default_factory=list)
     _seq: int = 0
+    db_path: Path | None = None
+    allowed_issue_types: list[str] | None = None
 
     def next_id(self) -> str:
         self._seq += 1
@@ -124,21 +127,21 @@ _CONTRACT_ID = re.compile(r"^C\d{2}$")
 
 def describe_schema(state: RunState, **_) -> dict:
     tables = [r["name"] for r in db.fetch_all(
-        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", db_path=state.db_path)]
     out = {}
     for t in tables:
-        cols = db.fetch_all(f"SELECT name, type FROM pragma_table_info('{t}')")
+        cols = db.fetch_all(f"SELECT name, type FROM pragma_table_info('{t}')", db_path=state.db_path)
         out[t] = {
             "columns": {c["name"]: c["type"] for c in cols},
-            "row_count": db.fetch_all(f"SELECT COUNT(*) AS n FROM {t}")[0]["n"],
-            "sample_rows": db.fetch_all(f"SELECT * FROM {t} LIMIT 2"),
+            "row_count": db.fetch_all(f"SELECT COUNT(*) AS n FROM {t}", db_path=state.db_path)[0]["n"],
+            "sample_rows": db.fetch_all(f"SELECT * FROM {t} LIMIT 2", db_path=state.db_path),
         }
     return {"as_of_date": config.AS_OF_DATE, "tables": out}
 
 
 def run_sql(state: RunState, query: str, purpose: str = "") -> dict:
     try:
-        res = db.run_query(query)
+        res = db.run_query(query, db_path=state.db_path)
     except db.SQLRejected as e:
         raise ToolError(f"Query rejected: {e}") from e
     except Exception as e:  # sqlite errors: bad column names, syntax
@@ -154,7 +157,8 @@ def run_sql(state: RunState, query: str, purpose: str = "") -> dict:
 def list_contracts(state: RunState, **_) -> dict:
     return {"as_of_date": config.AS_OF_DATE, "contracts": db.fetch_all(
         "SELECT c.contract_id, c.supplier_id, s.name AS supplier_name, c.category, c.start_date, c.end_date "
-        "FROM contracts c JOIN suppliers s USING (supplier_id) ORDER BY c.contract_id")}
+        "FROM contracts c JOIN suppliers s USING (supplier_id) ORDER BY c.contract_id",
+        db_path=state.db_path)}
 
 
 def _contract_id(contract_id: str) -> str:
@@ -187,6 +191,8 @@ def record_finding(state: RunState, issue_type: str, supplier_id: str, contract_
                    contract_clause: str, confidence: float) -> dict:
     if issue_type not in ISSUE_TYPES:
         raise ToolError(f"issue_type must be one of {ISSUE_TYPES}.")
+    if state.allowed_issue_types is not None and issue_type not in state.allowed_issue_types:
+        raise ToolError(f"issue_type {issue_type!r} is outside the active audit scope ({state.allowed_issue_types}).")
     ids = sorted({r.strip() for r in record_ids if r.strip()})
     if not ids:
         raise ToolError("Cite at least one record ID.")
@@ -197,7 +203,7 @@ def record_finding(state: RunState, issue_type: str, supplier_id: str, contract_
         "record_ids": ids, "amount_at_risk_usd": round(float(amount_at_risk_usd), 2),
         "evidence": evidence, "contract_clause": contract_clause, "confidence": confidence,
     }
-    finding["verification"] = verify_finding(finding)
+    finding["verification"] = verify_finding(finding, db_path=state.db_path)
     v = finding["verification"]
     finding["needs_review"] = v["status"] != "verified" or confidence < config.REVIEW_CONFIDENCE_THRESHOLD
     finding["review_status"] = "pending" if finding["needs_review"] else "auto_accepted"

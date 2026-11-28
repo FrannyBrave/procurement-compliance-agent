@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 .venv/
 __pycache__/
 *.pyc
@@ -6,4 +8,10 @@ __pycache__/
 .DS_Store
 # per-run scratch output; curated runs are copied to results/
 runs/
+# local operational storage, uploaded dataset snapshots, and public-demo sessions
+state/
+# local secrets and private keys
+.streamlit/secrets.toml
+*.key
+*.pem
 .claude/

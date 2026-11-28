@@ -8,9 +8,10 @@ reaches the buyer unflagged.
 
 from __future__ import annotations
 
-import json
-import re
 from datetime import date, timedelta
+import json
+from pathlib import Path
+import re
 
 from . import config
 from .db import fetch_all
@@ -43,17 +44,26 @@ def _result(status: str, computed: float | None, notes: list[str]) -> dict:
             "notes": notes}
 
 
-def _pos(ids):
-    rows = fetch_all(f"SELECT * FROM purchase_orders WHERE po_id IN ({','.join('?' * len(ids))})", tuple(ids))
+def _pos(ids, db_path: Path | None = None):
+    rows = fetch_all(
+        f"SELECT * FROM purchase_orders WHERE po_id IN ({','.join('?' * len(ids))})",
+        tuple(ids),
+        db_path=db_path,
+    )
     return {r["po_id"]: r for r in rows}
 
 
-def _invoices(ids):
-    rows = fetch_all(f"SELECT * FROM invoices WHERE invoice_id IN ({','.join('?' * len(ids))})", tuple(ids))
+def _invoices(ids, db_path: Path | None = None):
+    rows = fetch_all(
+        f"SELECT * FROM invoices WHERE invoice_id IN ({','.join('?' * len(ids))})",
+        tuple(ids),
+        db_path=db_path,
+    )
     return {r["invoice_id"]: r for r in rows}
 
 
-def verify_finding(finding: dict, terms: dict[str, dict] | None = None) -> dict:
+def verify_finding(finding: dict, terms: dict[str, dict] | None = None,
+                   db_path: Path | None = None) -> dict:
     """Return {status, computed_amount_usd, notes}.
 
     status is one of:
@@ -78,7 +88,7 @@ def verify_finding(finding: dict, terms: dict[str, dict] | None = None) -> dict:
         "duplicate_invoice": _check_duplicate,
         "missed_rebate": _check_rebate,
     }[issue_type]
-    status, computed, notes = checker(ids, terms)
+    status, computed, notes = checker(ids, terms, db_path)
     if status == "verified":
         claimed = float(finding.get("amount_at_risk_usd") or 0)
         if abs(claimed - computed) > max(1.0, 0.01 * abs(computed)):
@@ -95,10 +105,10 @@ def _missing(ids, found):
     return [i for i in ids if i not in found]
 
 
-def _check_price(ids, terms):
+def _check_price(ids, terms, db_path: Path | None = None):
     if terms is None:
         return "unverifiable", None, ["Contract terms not extracted yet."]
-    pos = _pos(ids)
+    pos = _pos(ids, db_path=db_path)
     if missing := _missing(ids, pos):
         return "not_supported", None, [f"Unknown PO IDs: {', '.join(missing)}."]
     total, notes = 0.0, []
@@ -117,20 +127,26 @@ def _check_price(ids, terms):
     return "verified", total, notes
 
 
-def _check_off_contract(ids, terms):
-    pos = _pos(ids)
+def _check_off_contract(ids, terms, db_path: Path | None = None):
+    pos = _pos(ids, db_path=db_path)
     if missing := _missing(ids, pos):
         return "not_supported", None, [f"Unknown PO IDs: {', '.join(missing)}."]
     total, notes = 0.0, []
     for po_id, p in pos.items():
         if p["contract_id"]:
             return "not_supported", None, [f"{po_id} references contract {p['contract_id']}."]
-        own = fetch_all("SELECT contract_id FROM contracts WHERE supplier_id = ? AND start_date <= ? "
-                        "AND end_date >= ?", (p["supplier_id"], p["po_date"], p["po_date"]))
+        own = fetch_all(
+            "SELECT contract_id FROM contracts WHERE supplier_id = ? AND start_date <= ? AND end_date >= ?",
+            (p["supplier_id"], p["po_date"], p["po_date"]),
+            db_path=db_path,
+        )
         if own:
             return "not_supported", None, [f"{po_id}: supplier {p['supplier_id']} has an active contract."]
-        covering = fetch_all("SELECT contract_id FROM contracts WHERE category = ? AND start_date <= ? "
-                             "AND end_date >= ?", (p["category"], p["po_date"], p["po_date"]))
+        covering = fetch_all(
+            "SELECT contract_id FROM contracts WHERE category = ? AND start_date <= ? AND end_date >= ?",
+            (p["category"], p["po_date"], p["po_date"]),
+            db_path=db_path,
+        )
         if not covering:
             return "not_supported", None, [f"{po_id}: no active contract covers {p['category']} on {p['po_date']}."]
         total += p["amount"]
@@ -139,13 +155,13 @@ def _check_off_contract(ids, terms):
     return "verified", total, notes
 
 
-def _check_expired(ids, terms):
-    pos = _pos(ids)
+def _check_expired(ids, terms, db_path: Path | None = None):
+    pos = _pos(ids, db_path=db_path)
     if missing := _missing(ids, pos):
         return "not_supported", None, [f"Unknown PO IDs: {', '.join(missing)}."]
     total, notes = 0.0, []
     for po_id, p in pos.items():
-        c = fetch_all("SELECT * FROM contracts WHERE contract_id = ?", (p["contract_id"] or "",))
+        c = fetch_all("SELECT * FROM contracts WHERE contract_id = ?", (p["contract_id"] or "",), db_path=db_path)
         if not c:
             return "not_supported", None, [f"{po_id} does not reference a contract."]
         c = c[0]
@@ -156,16 +172,16 @@ def _check_expired(ids, terms):
     return "verified", total, notes
 
 
-def _check_invoice_mismatch(ids, terms):
+def _check_invoice_mismatch(ids, terms, db_path: Path | None = None):
     inv_ids = [i for i in ids if i.startswith("INV-")]
     if not inv_ids:
         return "not_supported", None, ["Cite the invoice ID(s) for an invoice-PO mismatch."]
-    invs = _invoices(inv_ids)
+    invs = _invoices(inv_ids, db_path=db_path)
     if missing := _missing(inv_ids, invs):
         return "not_supported", None, [f"Unknown invoice IDs: {', '.join(missing)}."]
     total, notes = 0.0, []
     for inv_id, inv in invs.items():
-        po = _pos([inv["po_id"]]).get(inv["po_id"])
+        po = _pos([inv["po_id"]], db_path=db_path).get(inv["po_id"])
         if not po:
             return "not_supported", None, [f"{inv_id} references unknown PO {inv['po_id']}."]
         if inv["quantity"] == po["quantity"] and abs(inv["unit_price"] - po["unit_price"]) < 0.005:
@@ -177,15 +193,18 @@ def _check_invoice_mismatch(ids, terms):
     return "verified", total, notes
 
 
-def _check_duplicate(ids, terms):
-    invs = _invoices(ids)
+def _check_duplicate(ids, terms, db_path: Path | None = None):
+    invs = _invoices(ids, db_path=db_path)
     if missing := _missing(ids, invs):
         return "not_supported", None, [f"Unknown invoice IDs: {', '.join(missing)}."]
     if len(invs) < 2:
         # Accept a single cited duplicate if another invoice for the same PO and amount exists.
         inv = next(iter(invs.values()))
-        others = fetch_all("SELECT * FROM invoices WHERE po_id = ? AND amount = ? AND invoice_id <> ?",
-                           (inv["po_id"], inv["amount"], inv["invoice_id"]))
+        others = fetch_all(
+            "SELECT * FROM invoices WHERE po_id = ? AND amount = ? AND invoice_id <> ?",
+            (inv["po_id"], inv["amount"], inv["invoice_id"]),
+            db_path=db_path,
+        )
         if not others:
             return "not_supported", None, [f"No other invoice matches {inv['invoice_id']}."]
         return "verified", inv["amount"], [f"{inv['invoice_id']} duplicates {others[0]['invoice_id']}."]
@@ -196,7 +215,7 @@ def _check_duplicate(ids, terms):
     return "verified", amount * (len(invs) - 1), [f"{len(invs)} invoices for the same PO and amount ${amount:,.2f}."]
 
 
-def _check_rebate(ids, terms):
+def _check_rebate(ids, terms, db_path: Path | None = None):
     if terms is None:
         return "unverifiable", None, ["Contract terms not extracted yet."]
     total, notes = 0.0, []
@@ -212,15 +231,21 @@ def _check_rebate(ids, terms):
         start, end = f"{year}-{QUARTERS[q][0]}", f"{year}-{QUARTERS[q][1]}"
         if date.fromisoformat(end) + timedelta(days=30) > as_of:
             return "not_supported", None, [f"{key}: rebate not due until 30 days after {end}."]
-        spend = fetch_all("SELECT COALESCE(SUM(amount), 0) AS s FROM purchase_orders WHERE contract_id = ? "
-                          "AND po_date BETWEEN ? AND ? AND po_date BETWEEN ? AND ?",
-                          (cid, start, end, t["start_date"], t["end_date"]))[0]["s"]
+        spend = fetch_all(
+            "SELECT COALESCE(SUM(amount), 0) AS s FROM purchase_orders WHERE contract_id = ? "
+            "AND po_date BETWEEN ? AND ? AND po_date BETWEEN ? AND ?",
+            (cid, start, end, t["start_date"], t["end_date"]),
+            db_path=db_path,
+        )[0]["s"]
         threshold = t["rebate"]["quarterly_threshold_usd"]
         if spend <= threshold:
             return "not_supported", None, [f"{key}: spend ${spend:,.2f} did not exceed ${threshold:,.0f}."]
         rebate = spend * t["rebate"]["percent"] / 100
-        credited = fetch_all("SELECT COALESCE(SUM(amount), 0) AS s FROM credits WHERE contract_id = ? "
-                             "AND reason LIKE ?", (cid, f"%rebate%{year}{q}%"))[0]["s"]
+        credited = fetch_all(
+            "SELECT COALESCE(SUM(amount), 0) AS s FROM credits WHERE contract_id = ? AND reason LIKE ?",
+            (cid, f"%rebate%{year}{q}%"),
+            db_path=db_path,
+        )[0]["s"]
         if credited >= rebate - 1:
             return "not_supported", None, [f"{key}: rebate of ${rebate:,.2f} was credited."]
         total += rebate - credited

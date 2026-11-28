@@ -8,6 +8,7 @@ Three layers of protection, so one mistake doesn't open the database to writes:
 
 from __future__ import annotations
 
+from pathlib import Path
 import re
 import sqlite3
 import time
@@ -23,6 +24,17 @@ _FORBIDDEN = re.compile(
 
 class SQLRejected(ValueError):
     """The query was refused by the guard."""
+
+
+def _resolve_db_path(db_path: Path | None) -> Path:
+    target = (Path(db_path) if db_path is not None else config.DB_PATH).resolve()
+    answers_dir = config.ANSWERS_DIR.resolve()
+    ops_db = config.OPS_DB_PATH.resolve()
+    if target == ops_db or target.name == "ops.db" or target.name == "procureai_ops.db":
+        raise SQLRejected("Agent database access cannot target operational storage.")
+    if answers_dir == target or answers_dir in target.parents:
+        raise SQLRejected("Agent database access cannot target evaluation answer keys.")
+    return target
 
 
 def guard_sql(query: str) -> str:
@@ -42,18 +54,20 @@ def guard_sql(query: str) -> str:
     return q
 
 
-def connect() -> sqlite3.Connection:
-    con = sqlite3.connect(f"file:{config.DB_PATH}?mode=ro", uri=True, check_same_thread=False)
+def connect(db_path: Path | None = None) -> sqlite3.Connection:
+    target = _resolve_db_path(db_path)
+    con = sqlite3.connect(f"file:{target}?mode=ro", uri=True, check_same_thread=False)
     con.execute("PRAGMA query_only = ON")
     con.row_factory = sqlite3.Row
     return con
 
 
 def run_query(query: str, row_limit: int = config.SQL_ROW_LIMIT,
-              timeout_s: float = config.SQL_TIMEOUT_SECONDS) -> dict:
+              timeout_s: float = config.SQL_TIMEOUT_SECONDS,
+              db_path: Path | None = None) -> dict:
     """Run a guarded query. Returns columns, rows (as dicts), and whether rows were truncated."""
     q = guard_sql(query)
-    con = connect()
+    con = connect(db_path=db_path)
     deadline = time.monotonic() + timeout_s
     con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
     try:
@@ -75,9 +89,9 @@ def run_query(query: str, row_limit: int = config.SQL_ROW_LIMIT,
     }
 
 
-def fetch_all(query: str, params: tuple = ()) -> list[dict]:
+def fetch_all(query: str, params: tuple = (), db_path: Path | None = None) -> list[dict]:
     """Trusted internal reads (used by verify.py and the UI), not exposed to the model."""
-    con = connect()
+    con = connect(db_path=db_path)
     try:
         return [dict(r) for r in con.execute(query, params).fetchall()]
     finally:

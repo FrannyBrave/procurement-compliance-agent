@@ -16,6 +16,12 @@ ANSWERS_DIR = DATA_DIR / "answers"            # eval answer key: tools must neve
 RUNS_DIR = ROOT / "runs"                      # every run's trace (gitignored)
 RESULTS_DIR = ROOT / "results"                # curated runs committed for demo mode
 
+# Writable application state (strictly isolated from agent read-only procurement DBs)
+STATE_DIR = ROOT / "state"
+OPS_DB_PATH = STATE_DIR / "procureai_ops.db"
+UPLOADS_DIR = STATE_DIR / "uploads"
+SESSIONS_DIR = STATE_DIR / "sessions"
+
 # The audit is run "as of" the end of the data period.
 AS_OF_DATE = "2026-09-30"
 
@@ -30,7 +36,15 @@ MAX_COST_USD = float(os.getenv("AGENT_MAX_COST_USD", "3.00"))
 SQL_ROW_LIMIT = 200
 SQL_TIMEOUT_SECONDS = 5
 REVIEW_CONFIDENCE_THRESHOLD = 0.8   # below this, a finding goes to the review queue even if verified
-DISABLE_LIVE = os.getenv("AGENT_DISABLE_LIVE", "0") == "1"
+PUBLIC_DEMO_MODE = os.getenv("PROCUREAI_PUBLIC_DEMO", "0") == "1"
+DISABLE_LIVE = os.getenv("AGENT_DISABLE_LIVE", "0") == "1" or PUBLIC_DEMO_MODE
+
+# Upload and session guardrails
+MAX_UPLOAD_BYTES = int(os.getenv("PROCUREAI_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024)))
+MAX_UPLOAD_ROWS = int(os.getenv("PROCUREAI_MAX_UPLOAD_ROWS", "10000"))
+SESSION_TTL_HOURS = int(os.getenv("PROCUREAI_SESSION_TTL_HOURS", "24"))
+
+_PLACEHOLDER_KEYS = {"", "your_key_here", "your-api-key", "sk-ant-...", "changeme"}
 
 # USD per million tokens: (input, output, cache read, cache write 5m)
 PRICING = {
@@ -38,6 +52,23 @@ PRICING = {
     "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
 }
+
+
+def is_public_demo() -> bool:
+    """True when running in session-isolated public demonstration mode."""
+    return PUBLIC_DEMO_MODE or os.getenv("PROCUREAI_PUBLIC_DEMO", "0") == "1"
+
+
+def live_execution_allowed() -> tuple[bool, str]:
+    """Server-side check for live Anthropic API execution. Cannot be overridden by UI state."""
+    if is_public_demo():
+        return False, "Live Claude API execution is disabled in public demonstration mode."
+    if DISABLE_LIVE or os.getenv("AGENT_DISABLE_LIVE", "0") == "1":
+        return False, "Live Claude API execution is disabled by server configuration (AGENT_DISABLE_LIVE=1)."
+    key = (os.getenv("ANTHROPIC_API_KEY") or "").strip()
+    if key.lower() in _PLACEHOLDER_KEYS:
+        return False, "No valid ANTHROPIC_API_KEY is configured in the local environment."
+    return True, "Live Claude API execution is enabled."
 
 
 def cost_usd(model: str, usage) -> float:
