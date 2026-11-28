@@ -44,26 +44,29 @@ def _result(status: str, computed: float | None, notes: list[str]) -> dict:
             "notes": notes}
 
 
-def _pos(ids, db_path: Path | None = None):
+def _pos(ids, db_path: Path | None = None, authorized_dir: Path | None = None):
     rows = fetch_all(
         f"SELECT * FROM purchase_orders WHERE po_id IN ({','.join('?' * len(ids))})",
         tuple(ids),
         db_path=db_path,
+        authorized_dir=authorized_dir,
     )
     return {r["po_id"]: r for r in rows}
 
 
-def _invoices(ids, db_path: Path | None = None):
+def _invoices(ids, db_path: Path | None = None, authorized_dir: Path | None = None):
     rows = fetch_all(
         f"SELECT * FROM invoices WHERE invoice_id IN ({','.join('?' * len(ids))})",
         tuple(ids),
         db_path=db_path,
+        authorized_dir=authorized_dir,
     )
     return {r["invoice_id"]: r for r in rows}
 
 
 def verify_finding(finding: dict, terms: dict[str, dict] | None = None,
-                   db_path: Path | None = None) -> dict:
+                   db_path: Path | None = None,
+                   authorized_dir: Path | None = None) -> dict:
     """Return {status, computed_amount_usd, notes}.
 
     status is one of:
@@ -88,7 +91,7 @@ def verify_finding(finding: dict, terms: dict[str, dict] | None = None,
         "duplicate_invoice": _check_duplicate,
         "missed_rebate": _check_rebate,
     }[issue_type]
-    status, computed, notes = checker(ids, terms, db_path)
+    status, computed, notes = checker(ids, terms, db_path, authorized_dir)
     if status == "verified":
         claimed = float(finding.get("amount_at_risk_usd") or 0)
         if abs(claimed - computed) > max(1.0, 0.01 * abs(computed)):
@@ -105,10 +108,10 @@ def _missing(ids, found):
     return [i for i in ids if i not in found]
 
 
-def _check_price(ids, terms, db_path: Path | None = None):
+def _check_price(ids, terms, db_path: Path | None = None, authorized_dir: Path | None = None):
     if terms is None:
         return "unverifiable", None, ["Contract terms not extracted yet."]
-    pos = _pos(ids, db_path=db_path)
+    pos = _pos(ids, db_path=db_path, authorized_dir=authorized_dir)
     if missing := _missing(ids, pos):
         return "not_supported", None, [f"Unknown PO IDs: {', '.join(missing)}."]
     total, notes = 0.0, []
@@ -127,8 +130,8 @@ def _check_price(ids, terms, db_path: Path | None = None):
     return "verified", total, notes
 
 
-def _check_off_contract(ids, terms, db_path: Path | None = None):
-    pos = _pos(ids, db_path=db_path)
+def _check_off_contract(ids, terms, db_path: Path | None = None, authorized_dir: Path | None = None):
+    pos = _pos(ids, db_path=db_path, authorized_dir=authorized_dir)
     if missing := _missing(ids, pos):
         return "not_supported", None, [f"Unknown PO IDs: {', '.join(missing)}."]
     total, notes = 0.0, []
@@ -139,6 +142,7 @@ def _check_off_contract(ids, terms, db_path: Path | None = None):
             "SELECT contract_id FROM contracts WHERE supplier_id = ? AND start_date <= ? AND end_date >= ?",
             (p["supplier_id"], p["po_date"], p["po_date"]),
             db_path=db_path,
+            authorized_dir=authorized_dir,
         )
         if own:
             return "not_supported", None, [f"{po_id}: supplier {p['supplier_id']} has an active contract."]
@@ -146,6 +150,7 @@ def _check_off_contract(ids, terms, db_path: Path | None = None):
             "SELECT contract_id FROM contracts WHERE category = ? AND start_date <= ? AND end_date >= ?",
             (p["category"], p["po_date"], p["po_date"]),
             db_path=db_path,
+            authorized_dir=authorized_dir,
         )
         if not covering:
             return "not_supported", None, [f"{po_id}: no active contract covers {p['category']} on {p['po_date']}."]
@@ -155,13 +160,18 @@ def _check_off_contract(ids, terms, db_path: Path | None = None):
     return "verified", total, notes
 
 
-def _check_expired(ids, terms, db_path: Path | None = None):
-    pos = _pos(ids, db_path=db_path)
+def _check_expired(ids, terms, db_path: Path | None = None, authorized_dir: Path | None = None):
+    pos = _pos(ids, db_path=db_path, authorized_dir=authorized_dir)
     if missing := _missing(ids, pos):
         return "not_supported", None, [f"Unknown PO IDs: {', '.join(missing)}."]
     total, notes = 0.0, []
     for po_id, p in pos.items():
-        c = fetch_all("SELECT * FROM contracts WHERE contract_id = ?", (p["contract_id"] or "",), db_path=db_path)
+        c = fetch_all(
+            "SELECT * FROM contracts WHERE contract_id = ?",
+            (p["contract_id"] or "",),
+            db_path=db_path,
+            authorized_dir=authorized_dir,
+        )
         if not c:
             return "not_supported", None, [f"{po_id} does not reference a contract."]
         c = c[0]
@@ -172,16 +182,16 @@ def _check_expired(ids, terms, db_path: Path | None = None):
     return "verified", total, notes
 
 
-def _check_invoice_mismatch(ids, terms, db_path: Path | None = None):
+def _check_invoice_mismatch(ids, terms, db_path: Path | None = None, authorized_dir: Path | None = None):
     inv_ids = [i for i in ids if i.startswith("INV-")]
     if not inv_ids:
         return "not_supported", None, ["Cite the invoice ID(s) for an invoice-PO mismatch."]
-    invs = _invoices(inv_ids, db_path=db_path)
+    invs = _invoices(inv_ids, db_path=db_path, authorized_dir=authorized_dir)
     if missing := _missing(inv_ids, invs):
         return "not_supported", None, [f"Unknown invoice IDs: {', '.join(missing)}."]
     total, notes = 0.0, []
     for inv_id, inv in invs.items():
-        po = _pos([inv["po_id"]], db_path=db_path).get(inv["po_id"])
+        po = _pos([inv["po_id"]], db_path=db_path, authorized_dir=authorized_dir).get(inv["po_id"])
         if not po:
             return "not_supported", None, [f"{inv_id} references unknown PO {inv['po_id']}."]
         if inv["quantity"] == po["quantity"] and abs(inv["unit_price"] - po["unit_price"]) < 0.005:
@@ -193,8 +203,8 @@ def _check_invoice_mismatch(ids, terms, db_path: Path | None = None):
     return "verified", total, notes
 
 
-def _check_duplicate(ids, terms, db_path: Path | None = None):
-    invs = _invoices(ids, db_path=db_path)
+def _check_duplicate(ids, terms, db_path: Path | None = None, authorized_dir: Path | None = None):
+    invs = _invoices(ids, db_path=db_path, authorized_dir=authorized_dir)
     if missing := _missing(ids, invs):
         return "not_supported", None, [f"Unknown invoice IDs: {', '.join(missing)}."]
     if len(invs) < 2:
@@ -204,6 +214,7 @@ def _check_duplicate(ids, terms, db_path: Path | None = None):
             "SELECT * FROM invoices WHERE po_id = ? AND amount = ? AND invoice_id <> ?",
             (inv["po_id"], inv["amount"], inv["invoice_id"]),
             db_path=db_path,
+            authorized_dir=authorized_dir,
         )
         if not others:
             return "not_supported", None, [f"No other invoice matches {inv['invoice_id']}."]
@@ -215,7 +226,7 @@ def _check_duplicate(ids, terms, db_path: Path | None = None):
     return "verified", amount * (len(invs) - 1), [f"{len(invs)} invoices for the same PO and amount ${amount:,.2f}."]
 
 
-def _check_rebate(ids, terms, db_path: Path | None = None):
+def _check_rebate(ids, terms, db_path: Path | None = None, authorized_dir: Path | None = None):
     if terms is None:
         return "unverifiable", None, ["Contract terms not extracted yet."]
     total, notes = 0.0, []
@@ -236,6 +247,7 @@ def _check_rebate(ids, terms, db_path: Path | None = None):
             "AND po_date BETWEEN ? AND ? AND po_date BETWEEN ? AND ?",
             (cid, start, end, t["start_date"], t["end_date"]),
             db_path=db_path,
+            authorized_dir=authorized_dir,
         )[0]["s"]
         threshold = t["rebate"]["quarterly_threshold_usd"]
         if spend <= threshold:
@@ -245,6 +257,7 @@ def _check_rebate(ids, terms, db_path: Path | None = None):
             "SELECT COALESCE(SUM(amount), 0) AS s FROM credits WHERE contract_id = ? AND reason LIKE ?",
             (cid, f"%rebate%{year}{q}%"),
             db_path=db_path,
+            authorized_dir=authorized_dir,
         )[0]["s"]
         if credited >= rebate - 1:
             return "not_supported", None, [f"{key}: rebate of ${rebate:,.2f} was credited."]

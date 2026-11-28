@@ -1,9 +1,11 @@
-"""Read-only database access with a SQL guard.
+"""Read-only database access with a SQL guard and authorized-path boundaries.
 
-Three layers of protection, so one mistake doesn't open the database to writes:
-1. The connection is opened read-only (SQLite URI mode=ro) with query_only on.
-2. guard_sql() accepts a single SELECT/WITH statement and rejects write or admin keywords.
-3. A progress handler aborts queries that run longer than the timeout, and results are capped.
+Four layers of protection:
+1. Authorized-path validation blocks symlinks, operational DBs, evaluation answer keys, and
+   cross-session snapshot access.
+2. The connection is opened read-only (SQLite URI mode=ro) with query_only on.
+3. guard_sql() accepts a single SELECT/WITH statement and rejects write or admin keywords.
+4. A progress handler aborts queries that run longer than the timeout, and results are capped.
 """
 
 from __future__ import annotations
@@ -23,17 +25,37 @@ _FORBIDDEN = re.compile(
 
 
 class SQLRejected(ValueError):
-    """The query was refused by the guard."""
+    """The query or database target was refused by the guard."""
 
 
-def _resolve_db_path(db_path: Path | None) -> Path:
-    target = (Path(db_path) if db_path is not None else config.DB_PATH).resolve()
+def _resolve_db_path(db_path: Path | None, authorized_dir: Path | None = None) -> Path:
+    baseline = config.DB_PATH.resolve()
+    if db_path is None:
+        return baseline
+
+    raw = Path(db_path)
+    if raw.is_symlink():
+        raise SQLRejected("Symlinked database paths are not permitted.")
+
+    target = raw.resolve()
     answers_dir = config.ANSWERS_DIR.resolve()
     ops_db = config.OPS_DB_PATH.resolve()
-    if target == ops_db or target.name == "ops.db" or target.name == "procureai_ops.db":
+
+    if target == ops_db or target.name in ("ops.db", "procureai_ops.db"):
         raise SQLRejected("Agent database access cannot target operational storage.")
     if answers_dir == target or answers_dir in target.parents:
         raise SQLRejected("Agent database access cannot target evaluation answer keys.")
+    if target != baseline and target.name != "procurement.db":
+        raise SQLRejected("Unauthorized database filename; only procurement.db snapshots are allowed.")
+
+    if authorized_dir is not None and target != baseline:
+        auth_root = Path(authorized_dir).resolve()
+        if auth_root not in target.parents:
+            raise SQLRejected("Database snapshot is outside the authorized session/upload directory.")
+
+    if not target.exists() or not target.is_file():
+        raise SQLRejected(f"Procurement database not found: {target.name}")
+
     return target
 
 
@@ -54,8 +76,8 @@ def guard_sql(query: str) -> str:
     return q
 
 
-def connect(db_path: Path | None = None) -> sqlite3.Connection:
-    target = _resolve_db_path(db_path)
+def connect(db_path: Path | None = None, authorized_dir: Path | None = None) -> sqlite3.Connection:
+    target = _resolve_db_path(db_path, authorized_dir=authorized_dir)
     con = sqlite3.connect(f"file:{target}?mode=ro", uri=True, check_same_thread=False)
     con.execute("PRAGMA query_only = ON")
     con.row_factory = sqlite3.Row
@@ -64,10 +86,11 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
 
 def run_query(query: str, row_limit: int = config.SQL_ROW_LIMIT,
               timeout_s: float = config.SQL_TIMEOUT_SECONDS,
-              db_path: Path | None = None) -> dict:
+              db_path: Path | None = None,
+              authorized_dir: Path | None = None) -> dict:
     """Run a guarded query. Returns columns, rows (as dicts), and whether rows were truncated."""
     q = guard_sql(query)
-    con = connect(db_path=db_path)
+    con = connect(db_path=db_path, authorized_dir=authorized_dir)
     deadline = time.monotonic() + timeout_s
     con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
     try:
@@ -89,9 +112,10 @@ def run_query(query: str, row_limit: int = config.SQL_ROW_LIMIT,
     }
 
 
-def fetch_all(query: str, params: tuple = (), db_path: Path | None = None) -> list[dict]:
+def fetch_all(query: str, params: tuple = (), db_path: Path | None = None,
+              authorized_dir: Path | None = None) -> list[dict]:
     """Trusted internal reads (used by verify.py and the UI), not exposed to the model."""
-    con = connect(db_path=db_path)
+    con = connect(db_path=db_path, authorized_dir=authorized_dir)
     try:
         return [dict(r) for r in con.execute(query, params).fetchall()]
     finally:

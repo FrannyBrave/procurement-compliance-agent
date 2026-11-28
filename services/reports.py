@@ -5,7 +5,8 @@ from __future__ import annotations
 import csv
 import io
 
-from .security import sanitize_csv_cell
+from .metrics import analyze_exposure
+from .security import sanitize_csv_cell, sanitize_markdown_text
 
 ISSUE_LABELS = {
     "price_above_contract": "Price above contract",
@@ -76,17 +77,20 @@ def build_findings_csv(findings: list[dict], supplier_names: dict[str, str]) -> 
     return buf.getvalue()
 
 
-def build_markdown_report(run: dict, findings: list[dict], supplier_names: dict[str, str]) -> str:
-    """Generate a traceable, business-ready Markdown compliance audit report."""
+def build_markdown_report(
+    run: dict,
+    findings: list[dict],
+    supplier_names: dict[str, str],
+    po_for_invoice: dict[str, str] | None = None,
+) -> str:
+    """Generate a traceable, business-ready Markdown compliance audit report with sanitized user text."""
     mode_label = EXECUTION_MODE_LABELS.get(run.get("execution_mode", ""), run.get("execution_mode", "Unknown"))
-    verified = [f for f in findings if (f.get("verification") or {}).get("status") == "verified"]
-    verified_usd = sum(float(f["verification"]["computed_amount_usd"] or 0.0) for f in verified)
+    exp = analyze_exposure(findings, po_for_invoice=po_for_invoice)
     approved = sum(1 for f in findings if f.get("review_status") == "approved")
     rejected = sum(1 for f in findings if f.get("review_status") == "rejected")
     pending = sum(1 for f in findings if f.get("review_status") == "pending")
     auto_acc = sum(1 for f in findings if f.get("review_status") == "auto_accepted")
 
-    # Aggregates by policy and supplier
     by_type: dict[str, list[float]] = {}
     by_supplier: dict[str, list[float]] = {}
     for f in findings:
@@ -95,34 +99,63 @@ def build_markdown_report(run: dict, findings: list[dict], supplier_names: dict[
         sname = supplier_names.get(f.get("supplier_id", ""), f.get("supplier_id", "Unknown"))
         by_supplier.setdefault(sname, []).append(amt)
 
+    status_note = (
+        f"Incomplete/Stopped Run (`{run.get('status')}`): partial findings preserved."
+        if run.get("status") != "completed"
+        else "Completed"
+    )
+
     lines = [
         "# ProcureAI — Compliance Audit Report",
         "",
         f"> **Execution Mode:** {mode_label}",
-        "> **Synthetic Data Notice:** Detected amounts represent **verified compliance exposure**, not automatically recovered cash.",
+        "> **Financial Exposure Notice:** Detected amounts represent **verified compliance exposure**, not realized financial loss or recovered cash.",
         "",
         "## 1. Run Metadata",
         "",
         "| Field | Value |",
         "|---|---|",
-        f"| Run ID | `{run.get('run_id', '')}` |",
+        f"| Run ID | `{sanitize_markdown_text(str(run.get('run_id', '')))}` |",
         f"| Execution Mode | {mode_label} |",
-        f"| Dataset | {run.get('dataset_label', 'Baseline Synthetic Dataset')} (`{run.get('dataset_id', 'baseline')}`) |",
-        f"| Status | `{run.get('status', '')}` |",
-        f"| Engine / Model | `{run.get('model', '')}` (effort: `{run.get('effort', 'n/a')}`) |",
-        f"| Started (UTC) | {run.get('started_at', '')} |",
+        f"| Dataset | {sanitize_markdown_text(str(run.get('dataset_label', 'Baseline Synthetic Dataset')))} (`{sanitize_markdown_text(str(run.get('dataset_id', 'baseline')))}`) |",
+        f"| Completion Status | {status_note} |",
+        f"| Engine / Model | `{sanitize_markdown_text(str(run.get('model', '')))}` (effort: `{sanitize_markdown_text(str(run.get('effort', 'n/a')))}`) |",
+        f"| Started (UTC) | {sanitize_markdown_text(str(run.get('started_at', '')))} |",
         f"| Duration | {run.get('duration_s', 0)}s |",
         f"| API Cost | ${float(run.get('cost_usd') or 0.0):.4f} |",
         f"| Tool Calls / Turns | {run.get('tool_calls', 0)} tool calls / {run.get('turns', 0)} turns |",
-        f"| Record Coverage | {run.get('evaluated_records_note', 'Not recorded')} |",
+        f"| Record Coverage | {sanitize_markdown_text(str(run.get('evaluated_records_note', 'Not recorded')))} |",
         "",
         "## 2. Executive Exposure & Review Summary",
         "",
-        f"- **Total findings recorded:** {len(findings)} ({len(verified)} deterministically verified)",
-        f"- **Verified compliance exposure:** **${verified_usd:,.2f}**",
+        f"- **Total findings recorded:** {len(findings)} ({exp['verified_finding_count']} deterministically verified)",
+        f"- **Gross verified exposure (sum of findings):** **${exp['gross_verified_exposure_usd']:,.2f}**",
+        f"- **Deduplicated estimated exposure (non-overlapping transactions):** **${exp['deduplicated_exposure_usd']:,.2f}** ({exp['overlap_count']} overlapping transaction(s))",
         f"- **Human review status:** {approved} approved · {rejected} rejected · {pending} pending review · {auto_acc} auto-accepted",
         "",
-        "### Exposure by Policy Type",
+        f"*{exp['methodology_note']}*",
+    ]
+    for rnote in exp["rebate_interaction_notes"]:
+        lines.append(f"- *Rebate interaction note:* {rnote}")
+
+    if exp["overlapping_transactions"]:
+        lines += [
+            "",
+            "### Overlapping Financial Findings",
+            "",
+            "| Transaction Key | Findings | Policy Types | Gross ($) | Deduplicated ($) | Overlap Adj. ($) |",
+            "|---|---|---|---:|---:|---:|",
+        ]
+        for ov in exp["overlapping_transactions"]:
+            lines.append(
+                f"| `{ov['transaction_key']}` | {', '.join(ov['finding_ids'])} | "
+                f"{', '.join(ISSUE_LABELS.get(t, t) for t in ov['issue_types'])} | "
+                f"${ov['gross_usd']:,.2f} | ${ov['deduplicated_usd']:,.2f} | ${ov['overlap_adjustment_usd']:,.2f} |"
+            )
+
+    lines += [
+        "",
+        "### Exposure by Policy Type (Gross Findings Sum)",
         "",
         "| Policy Type | Findings | Verified / Computed Exposure (USD) |",
         "|---|---:|---:|",
@@ -134,13 +167,13 @@ def build_markdown_report(run: dict, findings: list[dict], supplier_names: dict[
 
     lines += [
         "",
-        "### Exposure by Supplier",
+        "### Exposure by Supplier (Gross Findings Sum)",
         "",
         "| Supplier | Findings | Verified / Computed Exposure (USD) |",
         "|---|---:|---:|",
     ]
     for sname, amounts in sorted(by_supplier.items(), key=lambda kv: sum(kv[1]), reverse=True):
-        lines.append(f"| {sname} | {len(amounts)} | ${sum(amounts):,.2f} |")
+        lines.append(f"| {sanitize_markdown_text(sname)} | {len(amounts)} | ${sum(amounts):,.2f} |")
     if not by_supplier:
         lines.append("| *(No findings)* | 0 | $0.00 |")
 
@@ -153,19 +186,20 @@ def build_markdown_report(run: dict, findings: list[dict], supplier_names: dict[
     ]
     for f in findings:
         v = f.get("verification") or {}
-        sname = supplier_names.get(f.get("supplier_id", ""), f.get("supplier_id", ""))
+        sname = sanitize_markdown_text(supplier_names.get(f.get("supplier_id", ""), f.get("supplier_id", "")))
         v_amt = "—" if v.get("computed_amount_usd") is None else f"${float(v['computed_amount_usd']):,.2f}"
-        clause = (f.get("contract_clause") or "—").replace("|", "/")
+        clause = sanitize_markdown_text(f.get("contract_clause") or "—")
+        reviewer = sanitize_markdown_text(f.get("latest_reviewer_id") or "—")
+        rec_str = sanitize_markdown_text(", ".join(f.get("record_ids") or []))
         lines.append(
-            f"| {f['finding_id']} | {ISSUE_LABELS.get(f['issue_type'], f['issue_type'])} | {sname} | "
-            f"{', '.join(f.get('record_ids') or [])} | ${float(f.get('amount_at_risk_usd') or 0.0):,.2f} | "
-            f"{v_amt} | {v.get('status', '')} | {f.get('review_status', '')} | "
-            f"{f.get('latest_reviewer_id') or '—'} | {clause} |"
+            f"| {sanitize_markdown_text(f['finding_id'])} | {ISSUE_LABELS.get(f['issue_type'], f['issue_type'])} | {sname} | "
+            f"{rec_str} | ${float(f.get('amount_at_risk_usd') or 0.0):,.2f} | "
+            f"{v_amt} | {sanitize_markdown_text(str(v.get('status', '')))} | {sanitize_markdown_text(str(f.get('review_status', '')))} | "
+            f"{reviewer} | {clause} |"
         )
     if not findings:
         lines.append("| — | *(No compliance findings recorded)* | — | — | $0.00 | $0.00 | — | — | — | — |")
 
-    # Human review audit trail
     decisions = [
         (f["finding_id"], d)
         for f in findings
@@ -180,8 +214,11 @@ def build_markdown_report(run: dict, findings: list[dict], supplier_names: dict[
             "|---|---|---|---|---|",
         ]
         for fid, d in decisions:
-            note = (d.get("notes") or "—").replace("|", "/").replace("\n", " ")
-            lines.append(f"| {d['decided_at']} | {fid} | {d['reviewer_id']} | {d['decision']} | {note} |")
+            lines.append(
+                f"| {sanitize_markdown_text(d['decided_at'])} | {sanitize_markdown_text(fid)} | "
+                f"{sanitize_markdown_text(d['reviewer_id'])} | {sanitize_markdown_text(d['decision'])} | "
+                f"{sanitize_markdown_text(d.get('notes') or '—')} |"
+            )
     else:
         lines.append("No manual human review decisions have been recorded for this run yet.")
 

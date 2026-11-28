@@ -29,6 +29,7 @@ class RunState:
     drafts: list[dict] = field(default_factory=list)
     _seq: int = 0
     db_path: Path | None = None
+    authorized_db_dir: Path | None = None
     allowed_issue_types: list[str] | None = None
 
     def next_id(self) -> str:
@@ -127,21 +128,25 @@ _CONTRACT_ID = re.compile(r"^C\d{2}$")
 
 def describe_schema(state: RunState, **_) -> dict:
     tables = [r["name"] for r in db.fetch_all(
-        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", db_path=state.db_path)]
+        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
+        db_path=state.db_path, authorized_dir=state.authorized_db_dir)]
     out = {}
     for t in tables:
-        cols = db.fetch_all(f"SELECT name, type FROM pragma_table_info('{t}')", db_path=state.db_path)
+        cols = db.fetch_all(f"SELECT name, type FROM pragma_table_info('{t}')",
+                            db_path=state.db_path, authorized_dir=state.authorized_db_dir)
         out[t] = {
             "columns": {c["name"]: c["type"] for c in cols},
-            "row_count": db.fetch_all(f"SELECT COUNT(*) AS n FROM {t}", db_path=state.db_path)[0]["n"],
-            "sample_rows": db.fetch_all(f"SELECT * FROM {t} LIMIT 2", db_path=state.db_path),
+            "row_count": db.fetch_all(f"SELECT COUNT(*) AS n FROM {t}",
+                                      db_path=state.db_path, authorized_dir=state.authorized_db_dir)[0]["n"],
+            "sample_rows": db.fetch_all(f"SELECT * FROM {t} LIMIT 2",
+                                        db_path=state.db_path, authorized_dir=state.authorized_db_dir),
         }
     return {"as_of_date": config.AS_OF_DATE, "tables": out}
 
 
 def run_sql(state: RunState, query: str, purpose: str = "") -> dict:
     try:
-        res = db.run_query(query, db_path=state.db_path)
+        res = db.run_query(query, db_path=state.db_path, authorized_dir=state.authorized_db_dir)
     except db.SQLRejected as e:
         raise ToolError(f"Query rejected: {e}") from e
     except Exception as e:  # sqlite errors: bad column names, syntax
@@ -158,7 +163,7 @@ def list_contracts(state: RunState, **_) -> dict:
     return {"as_of_date": config.AS_OF_DATE, "contracts": db.fetch_all(
         "SELECT c.contract_id, c.supplier_id, s.name AS supplier_name, c.category, c.start_date, c.end_date "
         "FROM contracts c JOIN suppliers s USING (supplier_id) ORDER BY c.contract_id",
-        db_path=state.db_path)}
+        db_path=state.db_path, authorized_dir=state.authorized_db_dir)}
 
 
 def _contract_id(contract_id: str) -> str:
@@ -203,7 +208,9 @@ def record_finding(state: RunState, issue_type: str, supplier_id: str, contract_
         "record_ids": ids, "amount_at_risk_usd": round(float(amount_at_risk_usd), 2),
         "evidence": evidence, "contract_clause": contract_clause, "confidence": confidence,
     }
-    finding["verification"] = verify_finding(finding, db_path=state.db_path)
+    finding["verification"] = verify_finding(
+        finding, db_path=state.db_path, authorized_dir=state.authorized_db_dir
+    )
     v = finding["verification"]
     finding["needs_review"] = v["status"] != "verified" or confidence < config.REVIEW_CONFIDENCE_THRESHOLD
     finding["review_status"] = "pending" if finding["needs_review"] else "auto_accepted"
@@ -247,5 +254,9 @@ def execute(state: RunState, name: str, tool_input: dict) -> tuple[str, bool]:
         return json.dumps(handler(state, **tool_input), default=str), False
     except ToolError as e:
         return json.dumps({"error": str(e)}), True
+    except db.SQLRejected as e:
+        return json.dumps({"error": f"Database access rejected: {e}"}), True
     except TypeError as e:  # wrong or missing arguments
         return json.dumps({"error": f"Bad arguments for {name}: {e}"}), True
+    except Exception as e:  # unexpected runtime/DB error — never crash the agent loop
+        return json.dumps({"error": f"Tool execution error ({type(e).__name__}): {str(e)[:200]}"}), True

@@ -33,6 +33,9 @@ MAX_TOKENS = 32000                                     # per model response (str
 # Guardrails
 MAX_TOOL_CALLS = int(os.getenv("AGENT_MAX_TOOL_CALLS", "60"))
 MAX_COST_USD = float(os.getenv("AGENT_MAX_COST_USD", "3.00"))
+MAX_API_RETRIES = int(os.getenv("AGENT_MAX_API_RETRIES", "2"))
+RETRY_BASE_DELAY_S = float(os.getenv("AGENT_RETRY_BASE_DELAY_S", "1.0"))
+API_TIMEOUT_SECONDS = float(os.getenv("AGENT_API_TIMEOUT_S", "90.0"))
 SQL_ROW_LIMIT = 200
 SQL_TIMEOUT_SECONDS = 5
 REVIEW_CONFIDENCE_THRESHOLD = 0.8   # below this, a finding goes to the review queue even if verified

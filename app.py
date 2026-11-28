@@ -32,13 +32,18 @@ from services.ingestion import (
     sample_batch_csvs,
     template_csv,
 )
+from services.metrics import (
+    analyze_exposure,
+    build_monitoring_snapshot,
+    po_lookup_for_dataset,
+)
 from services.reports import (
     EXECUTION_MODE_LABELS,
     ISSUE_LABELS,
     build_findings_csv,
     build_markdown_report,
 )
-from services.security import can_run_live_api
+from services.security import can_run_live_api, redact_secrets
 from services.storage import OpsStore, get_store
 
 st.set_page_config(
@@ -101,8 +106,40 @@ ss.setdefault("chat", [])
 ss.setdefault("ask_run_state", RunState())
 ss.setdefault("reviewer_id", "Procurement Reviewer")
 
-store: OpsStore = get_store(session_id=ss.session_id)
-store.seed_historical_demo()
+try:
+    store: OpsStore = get_store(session_id=ss.session_id)
+    store.seed_historical_demo()
+except Exception:
+    st.error("Operational storage could not be initialized. Check filesystem permissions for the local state directory.")
+    st.stop()
+
+
+def safe_report_downloads(run: dict, findings: list[dict], po_map: dict[str, str] | None, key_prefix: str) -> None:
+    """Render Markdown and CSV export buttons with business-friendly failure handling."""
+    try:
+        md_content = build_markdown_report(run, findings, SUPPLIER_NAMES, po_for_invoice=po_map)
+        csv_content = build_findings_csv(findings, SUPPLIER_NAMES)
+    except Exception as exc:
+        st.error("Audit report generation encountered an error. Operational details were logged.")
+        store.log_event("ERROR", "report", f"Report generation failed for {run.get('run_id', '')}: {redact_secrets(str(exc))}", run_id=str(run.get("run_id", "")))
+        return
+    c1, c2 = st.columns(2)
+    c1.download_button(
+        "Download Report (.md)",
+        md_content,
+        file_name=f"{run['run_id']}_report.md",
+        mime="text/markdown",
+        key=f"{key_prefix}_md_{run['run_id']}",
+        width="stretch",
+    )
+    c2.download_button(
+        "Download Findings (.csv)",
+        csv_content,
+        file_name=f"{run['run_id']}_findings.csv",
+        mime="text/csv",
+        key=f"{key_prefix}_csv_{run['run_id']}",
+        width="stretch",
+    )
 
 live_allowed, live_reason = can_run_live_api()
 public_demo = config.is_public_demo()
@@ -314,11 +351,25 @@ if page == "Overview Dashboard":
         st.markdown(execution_badge_html(latest["execution_mode"]), unsafe_allow_html=True)
         st.caption(f"Latest compliance run: `{latest['run_id']}` on **{latest['dataset_label']}** ({latest['started_at']} UTC)")
 
-    k1, k2, k3, k4 = st.columns([1.45, 1, 1, 1])
-    k1.metric("Verified Exposure", f"${latest['verified_exposure_usd']:,.2f}" if latest else "$0.00")
+    latest_exp = analyze_exposure(
+        latest_findings,
+        po_for_invoice=po_lookup_for_dataset(
+            Path(datasets[latest["dataset_id"]]["db_path"]) if latest and latest["dataset_id"] in datasets else config.DB_PATH,
+            authorized_dir=store.uploads_dir,
+        ),
+    )
+
+    k1, k2, k3, k4 = st.columns([1.45, 0.9, 1.15, 1.1])
+    k1.metric("Verified Exposure", f"${latest_exp['deduplicated_exposure_usd']:,.2f}" if latest else "$0.00")
     k2.metric("Findings", len(latest_findings))
-    k3.metric("Pending Review", pending_count, delta=f"{approved_count} approved" if approved_count else None)
+    k3.metric("Pending", pending_count, delta=f"{approved_count} approved" if approved_count else None)
     k4.metric("Recorded Runs", len(all_runs))
+    if latest_exp["overlap_count"] > 0:
+        st.caption(
+            f"Deduplicated exposure shown (${latest_exp['deduplicated_exposure_usd']:,.2f}); "
+            f"gross sum across findings is ${latest_exp['gross_verified_exposure_usd']:,.2f} "
+            f"({latest_exp['overlap_count']} overlapping transaction(s))."
+        )
 
     if latest and latest_findings:
         df = findings_dataframe(latest_findings)
@@ -420,9 +471,9 @@ elif page == "Data Ingestion":
             st.success(f"Validated and built isolated read-only snapshot `{desc['dataset_id']}`.")
             st.rerun()
     d1, d2, d3 = st.columns(3)
-    d1.download_button("Sample POs (.csv)", sample_csvs["purchase_orders"], "sample_purchase_orders.csv", "text/csv", width="stretch")
-    d2.download_button("Sample Invoices (.csv)", sample_csvs["invoices"], "sample_invoices.csv", "text/csv", width="stretch")
-    d3.download_button("Sample Credits (.csv)", sample_csvs["credits"], "sample_credits.csv", "text/csv", width="stretch")
+    d1.download_button("POs CSV", sample_csvs["purchase_orders"], "sample_purchase_orders.csv", "text/csv", width="stretch")
+    d2.download_button("Invoices CSV", sample_csvs["invoices"], "sample_invoices.csv", "text/csv", width="stretch")
+    d3.download_button("Credits CSV", sample_csvs["credits"], "sample_credits.csv", "text/csv", width="stretch")
 
     st.divider()
     st.subheader("Option 2 — Upload Custom Synthetic CSV Files")
@@ -490,28 +541,33 @@ elif page == "Data Ingestion":
         )
 
     if st.button("Run Offline Deterministic Policy Pre-Check on Active Dataset", type="primary", width="stretch"):
-        res = run_deterministic_precheck(
-            Path(cur_ds["db_path"]),
-            dataset_id=cur_ds["dataset_id"],
-            dataset_label=cur_ds["label"],
-            supported_policies=cur_ds["supported_policies"],
-        )
-        store.save_run(
-            res,
-            execution_mode="deterministic_precheck",
-            dataset_id=cur_ds["dataset_id"],
-            dataset_label=cur_ds["label"],
-            audit_scope=res["audit_scope"],
-            scope_records_count=res["scope_records_count"],
-            evaluated_records_count=res["evaluated_records_count"],
-            evaluated_records_note=res["evaluated_records_note"],
-        )
-        store.log_event("INFO", "precheck", f"Completed deterministic pre-check {res['run_id']}", run_id=res["run_id"])
-        ss.selected_run_id = res["run_id"]
-        st.success(
-            f"Offline deterministic pre-check `{res['run_id']}` completed: "
-            f"{len(res['findings'])} verified finding(s) found. Open **Compliance Audit** or **Human Review Queue** to inspect."
-        )
+        try:
+            res = run_deterministic_precheck(
+                Path(cur_ds["db_path"]),
+                dataset_id=cur_ds["dataset_id"],
+                dataset_label=cur_ds["label"],
+                supported_policies=cur_ds["supported_policies"],
+                authorized_dir=store.uploads_dir,
+            )
+            store.save_run(
+                res,
+                execution_mode="deterministic_precheck",
+                dataset_id=cur_ds["dataset_id"],
+                dataset_label=cur_ds["label"],
+                audit_scope=res["audit_scope"],
+                scope_records_count=res["scope_records_count"],
+                evaluated_records_count=res["evaluated_records_count"],
+                evaluated_records_note=res["evaluated_records_note"],
+            )
+            store.log_event("INFO", "precheck", f"Completed deterministic pre-check {res['run_id']}", run_id=res["run_id"])
+            ss.selected_run_id = res["run_id"]
+            st.success(
+                f"Offline deterministic pre-check `{res['run_id']}` completed: "
+                f"{len(res['findings'])} verified finding(s) found. Open **Compliance Audit** or **Human Review Queue** to inspect."
+            )
+        except Exception as exc:
+            store.log_event("ERROR", "precheck", f"Pre-check failed: {redact_secrets(str(exc))}")
+            st.error("Deterministic pre-check could not complete. Please verify the selected dataset and retry.")
 
 
 # ---------------------------------------------------------------- Page 3: Compliance Audit
@@ -568,29 +624,34 @@ elif page == "Compliance Audit":
     )
 
     if run_precheck_clicked:
-        res = run_deterministic_precheck(
-            Path(target_ds["db_path"]),
-            dataset_id=target_ds["dataset_id"],
-            dataset_label=target_ds["label"],
-            issue_types=selected_policies,
-            supplier_ids=selected_suppliers or None,
-            date_from=date_from.strip(),
-            date_to=date_to.strip(),
-            supported_policies=target_ds["supported_policies"],
-        )
-        store.save_run(
-            res,
-            execution_mode="deterministic_precheck",
-            dataset_id=target_ds["dataset_id"],
-            dataset_label=target_ds["label"],
-            audit_scope=res["audit_scope"],
-            scope_records_count=res["scope_records_count"],
-            evaluated_records_count=res["evaluated_records_count"],
-            evaluated_records_note=res["evaluated_records_note"],
-        )
-        store.log_event("INFO", "precheck", f"Completed deterministic pre-check {res['run_id']}", run_id=res["run_id"])
-        ss.selected_run_id = res["run_id"]
-        st.rerun()
+        try:
+            res = run_deterministic_precheck(
+                Path(target_ds["db_path"]),
+                dataset_id=target_ds["dataset_id"],
+                dataset_label=target_ds["label"],
+                issue_types=selected_policies,
+                supplier_ids=selected_suppliers or None,
+                date_from=date_from.strip(),
+                date_to=date_to.strip(),
+                supported_policies=target_ds["supported_policies"],
+                authorized_dir=store.uploads_dir,
+            )
+            store.save_run(
+                res,
+                execution_mode="deterministic_precheck",
+                dataset_id=target_ds["dataset_id"],
+                dataset_label=target_ds["label"],
+                audit_scope=res["audit_scope"],
+                scope_records_count=res["scope_records_count"],
+                evaluated_records_count=res["evaluated_records_count"],
+                evaluated_records_note=res["evaluated_records_note"],
+            )
+            store.log_event("INFO", "precheck", f"Completed deterministic pre-check {res['run_id']}", run_id=res["run_id"])
+            ss.selected_run_id = res["run_id"]
+            st.rerun()
+        except Exception as exc:
+            store.log_event("ERROR", "precheck", f"Scoped pre-check failed: {redact_secrets(str(exc))}")
+            st.error("Deterministic pre-check failed. Please check the selected scope/dates and try again.")
 
     if run_live_clicked:
         allowed_now, reason_now = can_run_live_api()
@@ -600,6 +661,7 @@ elif page == "Compliance Audit":
             from agent.loop import run_audit
             rstate = RunState(
                 db_path=Path(target_ds["db_path"]),
+                authorized_db_dir=store.uploads_dir,
                 allowed_issue_types=selected_policies,
             )
             try:
@@ -654,32 +716,33 @@ elif page == "Compliance Audit":
         ss.selected_run_id = chosen_id
         run = store.get_run(chosen_id)
         findings = store.get_findings_for_run(chosen_id)
+        run_po_map = po_lookup_for_dataset(
+            Path(datasets[run["dataset_id"]]["db_path"]) if run["dataset_id"] in datasets else config.DB_PATH,
+            authorized_dir=store.uploads_dir,
+        )
+        run_exp = analyze_exposure(findings, po_for_invoice=run_po_map)
 
         st.markdown(execution_badge_html(run["execution_mode"]), unsafe_allow_html=True)
+        if run["status"] != "completed":
+            st.warning(
+                f"Incomplete run (`{run['status']}`): any verified partial findings below were preserved. "
+                f"{run.get('error_message') or ''}"
+            )
         st.caption(run["evaluated_records_note"])
 
         m1, m2, m3, m4 = st.columns([0.9, 1.45, 1.1, 1.0])
         m1.metric("Findings", run["findings_count"])
-        m2.metric("Verified Exposure", f"${run['verified_exposure_usd']:,.2f}")
+        m2.metric("Verified Exposure", f"${run_exp['deduplicated_exposure_usd']:,.2f}")
         m3.metric("Escalated", run["escalated_count"])
         m4.metric("API Cost", f"${run['cost_usd']:.2f}")
-        st.caption(f"Duration: {run['duration_s']}s · Tool calls: {run['tool_calls']} · Turns: {run['turns']} · Status: `{run['status']}`")
+        st.caption(
+            f"Duration: {run['duration_s']}s · Tool calls: {run['tool_calls']} · Turns: {run['turns']} · "
+            f"Status: `{run['status']}` · Gross findings sum: ${run_exp['gross_verified_exposure_usd']:,.2f}"
+        )
+        if run_exp["overlap_count"] > 0:
+            st.info(run_exp["methodology_note"])
 
-        dl1, dl2 = st.columns(2)
-        dl1.download_button(
-            "Download Report (.md)",
-            build_markdown_report(run, findings, SUPPLIER_NAMES),
-            file_name=f"{run['run_id']}_report.md",
-            mime="text/markdown",
-            width="stretch",
-        )
-        dl2.download_button(
-            "Download Findings (.csv)",
-            build_findings_csv(findings, SUPPLIER_NAMES),
-            file_name=f"{run['run_id']}_findings.csv",
-            mime="text/csv",
-            width="stretch",
-        )
+        safe_report_downloads(run, findings, run_po_map, key_prefix="audit")
 
         if findings:
             df = findings_dataframe(findings)
@@ -1024,45 +1087,122 @@ elif page == "Audit History":
 elif page == "Operational Monitoring":
     st.header("Operational Monitoring & Execution Telemetry")
     st.info(
-        "Operational metrics below are computed from actual recorded runs in operational storage. "
-        "Precision and recall require ground-truth labels and are reported exclusively in **Evaluations**, "
-        "never as live operational accuracy."
+        "Metrics below are computed centrally (`services/metrics.py`) from actual persisted run records. "
+        "Historical AI demo replays are never counted as new paid live API spend, deterministic pre-checks "
+        "are never blended into LLM latency/cost averages, and precision/recall appear exclusively in **Evaluations**."
     )
 
     mode_filter = st.selectbox(
         "Execution mode slice",
         options=["all", "live", "deterministic_precheck", "historical_demo"],
-        format_func=lambda m: "All execution modes" if m == "all" else EXECUTION_MODE_LABELS.get(m, m),
+        format_func=lambda m: "All execution modes (per-mode breakdown)" if m == "all" else EXECUTION_MODE_LABELS.get(m, m),
     )
     em = None if mode_filter == "all" else mode_filter
-    summary = store.operational_summary(execution_mode=em)
-    runs = store.list_runs(execution_mode=em, limit=200)
+    snap = build_monitoring_snapshot(store, execution_mode=em)
+    sel = snap["selected"]
 
-    c1, c2, c3, c4 = st.columns([0.9, 1.15, 1.1, 1.1])
-    c1.metric("Total Runs", summary["total_runs"])
-    c2.metric("Completed / Stopped", f"{summary['completed_runs']} / {summary['failed_or_stopped_runs']}")
-    c3.metric("Escalation Rate", f"{summary['escalation_rate']:.1%}")
-    c4.metric("API Cost", f"${summary['total_cost_usd']:.2f}")
+    if snap["blended_warning"]:
+        st.caption(snap["blended_warning"])
 
-    if runs:
+    if sel["total_runs"] == 0:
+        st.warning(
+            f"No execution records found for **{EXECUTION_MODE_LABELS.get(mode_filter, mode_filter)}**. "
+            "Run an offline deterministic pre-check or live audit to populate telemetry for this mode."
+        )
+    else:
+        r1 = st.columns([0.9, 1.15, 1.15, 1.15])
+        r1[0].metric("Runs", sel["total_runs"])
+        r1[1].metric(
+            "Success Rate",
+            "Unavailable" if sel["execution_success_rate"] is None else f"{sel['execution_success_rate']:.0%}",
+            delta=f"{sel['successful_runs']} ok · {sel['failed_runs']} fail · {sel['incomplete_runs']} inc",
+        )
+        r1[2].metric(
+            "Escalation Rate",
+            "Unavailable" if sel["human_escalation_rate"] is None else f"{sel['human_escalation_rate']:.1%}",
+            delta=f"{sel['escalated_findings']}/{sel['total_findings']} findings",
+        )
+        r1[3].metric(
+            "Review Backlog",
+            sel["pending_review_backlog"],
+            delta=f"{sel['completed_review_decisions']} decided",
+        )
+
+        r2 = st.columns([1.2, 1.15, 1.15, 1.15])
+        if em == "live":
+            r2[0].metric("Live Paid API Cost", f"${snap['paid_live_api_cost_usd']:.4f}")
+        elif em == "historical_demo":
+            r2[0].metric("Replay Cost (Saved)", f"${snap['historical_replay_cost_usd']:.2f}")
+        elif em == "deterministic_precheck":
+            r2[0].metric("Pre-Check Cost", "$0.00")
+        else:
+            r2[0].metric(
+                "Live Paid API Cost",
+                f"${snap['paid_live_api_cost_usd']:.2f}",
+                delta=f"Saved replay: ${snap['historical_replay_cost_usd']:.2f} (not new)",
+            )
+        r2[1].metric("Avg / Med Duration", "By mode" if sel["avg_duration_s"] is None else f"{sel['avg_duration_s']:.1f}s / {sel['median_duration_s']:.1f}s")
+        r2[2].metric("Avg Tool Calls", "By mode" if sel["avg_tool_calls"] is None else f"{sel['avg_tool_calls']:.1f}")
+        r2[3].metric("Latest Exposure", f"${sel['latest_exposure']['deduplicated_exposure_usd']:,.2f}")
+
+    st.subheader("Breakdown by Execution Mode")
+    mode_rows = []
+    for mode_key, mm in snap["by_mode"].items():
+        mode_rows.append({
+            "Execution Mode": EXECUTION_MODE_LABELS.get(mode_key, mode_key),
+            "Runs": mm["total_runs"],
+            "Completed": mm["successful_runs"],
+            "Failed": mm["failed_runs"],
+            "Incomplete": mm["incomplete_runs"],
+            "Avg Duration (s)": mm["avg_duration_s"],
+            "Median Duration (s)": mm["median_duration_s"],
+            "Findings": mm["total_findings"],
+            "Verified": mm["verified_findings"],
+            "Pending Review": mm["pending_review_backlog"],
+            "Tokens (In / Out)": f"{mm['total_input_tokens']:,} / {mm['total_output_tokens']:,}",
+            "Total Cost ($)": mm["total_cost_usd"],
+        })
+    st.dataframe(
+        pd.DataFrame(mode_rows),
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Avg Duration (s)": st.column_config.NumberColumn(format="%.2f"),
+            "Median Duration (s)": st.column_config.NumberColumn(format="%.2f"),
+            "Total Cost ($)": st.column_config.NumberColumn(format="$%.4f"),
+        },
+    )
+
+    if snap["trend_rows"]:
+        tdf = pd.DataFrame(snap["trend_rows"])
+        t1, t2 = st.columns(2)
+        with t1:
+            st.markdown("#### Findings per Run")
+            st.bar_chart(tdf.set_index("run_id")[["findings_count", "escalated_count"]], width="stretch")
+        with t2:
+            st.markdown("#### Processing Duration (s)")
+            st.bar_chart(tdf.set_index("run_id")[["duration_s"]], width="stretch")
+
+        st.subheader("Per-Run Execution Telemetry")
         tel_df = pd.DataFrame([
             {
                 "Run ID": r["run_id"],
                 "Mode": r["execution_mode"],
                 "Status": r["status"],
-                "Scope Records": r["scope_records_count"],
-                "SQL Rows Returned": r["sql_rows_returned"],
-                "Evaluated Records": r["evaluated_records_count"],
+                "Model": f"{r['model']} ({r['effort']})",
+                "Scope Recs": r["scope_records_count"],
+                "SQL Rows": r["sql_rows_returned"],
+                "Eval Recs": r["evaluated_records_count"],
                 "Findings": r["findings_count"],
                 "Escalated": r["escalated_count"],
                 "Tokens (In/Out)": f"{r['input_tokens']:,} / {r['output_tokens']:,}",
-                "Tool Calls": r["tool_calls"],
+                "Tools": r["tool_calls"],
                 "Duration (s)": r["duration_s"],
                 "Cost ($)": r["cost_usd"],
+                "Error": r["error_message"] or "—",
             }
-            for r in runs
+            for r in reversed(snap["trend_rows"])
         ])
-        st.subheader("Per-Run Execution Log")
         st.dataframe(
             tel_df,
             hide_index=True,
@@ -1070,12 +1210,39 @@ elif page == "Operational Monitoring":
             column_config={"Cost ($)": st.column_config.NumberColumn(format="$%.4f")},
         )
 
+    c_err, c_cfg = st.columns(2)
+    with c_err:
+        st.subheader("Error & Incident Categories")
+        if sel["errors_by_category"]:
+            err_df = pd.DataFrame([
+                {"Category": k, "Count": v}
+                for k, v in sorted(sel["errors_by_category"].items(), key=lambda kv: kv[1], reverse=True)
+            ])
+            st.dataframe(err_df, hide_index=True, width="stretch")
+        else:
+            st.caption("No errors or failed runs recorded in this slice.")
+    with c_cfg:
+        st.subheader("Active Runtime Configuration")
+        cfg = snap["config_snapshot"]
+        st.dataframe(
+            pd.DataFrame([{"Setting": k, "Value": str(v)} for k, v in cfg.items()]),
+            hide_index=True,
+            width="stretch",
+        )
+
     st.subheader("Recent Sanitized Operational Events")
-    events = store.list_events(limit=50)
+    events = snap["events"][:50]
     if events:
-        st.dataframe(pd.DataFrame(events)[["timestamp", "level", "category", "run_id", "message"]], hide_index=True, width="stretch")
+        st.dataframe(
+            pd.DataFrame(events)[["timestamp", "level", "category", "run_id", "message"]],
+            hide_index=True,
+            width="stretch",
+        )
     else:
-        st.caption("No operational events logged in this store yet.")
+        st.caption("No operational events logged yet.")
+
+    with st.expander("Metric Definitions, Denominators & Limitations"):
+        st.dataframe(pd.DataFrame(snap["metric_definitions"]), hide_index=True, width="stretch")
 
 
 # ---------------------------------------------------------------- Page 8: Evaluations
@@ -1095,9 +1262,9 @@ elif page == "Evaluations":
         s = report["audit_summary"]
         st.caption(f"Source artifact: `{evals[-1].name}` (created {report.get('created_at', 'unknown')})")
 
-        c1, c2, c3, c4 = st.columns([0.9, 1.15, 1.0, 1.0])
+        c1, c2, c3, c4 = st.columns([0.9, 1.35, 0.95, 0.95])
         c1.metric("Audit Runs", len(runs))
-        c2.metric("Mean Precision / Recall", f"{s['precision']['mean']:.0%} / {s['recall']['mean']:.0%}")
+        c2.metric("Precision / Recall", f"{s['precision']['mean']:.0%} / {s['recall']['mean']:.0%}")
         c3.metric("Avg Cost", f"${s['cost_usd']['mean']:.2f}")
         c4.metric("Avg Time", f"{s['duration_s']['mean']:.0f}s")
 

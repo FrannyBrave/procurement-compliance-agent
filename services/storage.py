@@ -148,18 +148,27 @@ def _baseline_scope_record_count() -> int:
     return total
 
 
-def cleanup_stale_sessions(sessions_dir: Path | None = None, ttl_hours: int = config.SESSION_TTL_HOURS) -> int:
-    """Remove expired public-demo session directories safely."""
+def cleanup_stale_sessions(sessions_dir: Path | None = None, ttl_hours: int = config.SESSION_TTL_HOURS,
+                           active_session_id: str | None = None) -> int:
+    """Remove expired public-demo session directories safely without touching active sessions or symlinks."""
     base = (sessions_dir or config.SESSIONS_DIR).resolve()
     if not base.exists():
         return 0
     cutoff = datetime.now(timezone.utc) - timedelta(hours=ttl_hours)
     removed = 0
     for child in base.iterdir():
-        if not child.is_dir():
+        if child.is_symlink() or not child.is_dir():
             continue
-        mtime = datetime.fromtimestamp(child.stat().st_mtime, tz=timezone.utc)
-        if mtime < cutoff:
+        if active_session_id and child.name == active_session_id:
+            continue
+        # Check directory, ops DB, and heartbeat timestamps so recently active sessions are never deleted.
+        candidates = [child, child / ".last_active", child / "ops.db"]
+        mtimes = [
+            datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc)
+            for p in candidates if p.exists() and not p.is_symlink()
+        ]
+        latest_activity = max(mtimes) if mtimes else datetime.fromtimestamp(child.stat().st_mtime, tz=timezone.utc)
+        if latest_activity < cutoff:
             shutil.rmtree(child, ignore_errors=True)
             removed += 1
     return removed
@@ -177,6 +186,14 @@ class OpsStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.uploads_dir.mkdir(parents=True, exist_ok=True)
         self._init_db()
+        self._touch_heartbeat()
+
+    def _touch_heartbeat(self) -> None:
+        if self.is_session_isolated:
+            try:
+                (self.db_path.parent / ".last_active").write_text(_utc_now())
+            except OSError:
+                pass
 
     def _connect(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.db_path, check_same_thread=False)
@@ -569,29 +586,30 @@ class OpsStore:
         finally:
             con.close()
 
+    def get_all_findings_by_run(self, run_ids: list[str] | None = None) -> dict[str, list[dict]]:
+        """Batch fetch immutable findings + latest human review status keyed by run_id."""
+        if run_ids is None:
+            run_ids = [r["run_id"] for r in self.list_runs(limit=500)]
+        return {rid: self.get_findings_for_run(rid) for rid in run_ids}
+
     def operational_summary(self, execution_mode: str | None = None) -> dict:
+        """Backward-compatible wrapper delegating to centralized services.metrics."""
+        from .metrics import compute_mode_metrics
         runs = self.list_runs(execution_mode=execution_mode, limit=500)
-        total_runs = len(runs)
-        completed = sum(1 for r in runs if r["status"] == "completed")
-        failed = sum(1 for r in runs if r["status"] in ("error", "refusal", "max_tokens", "interrupted"))
-        total_cost = round(sum(r["cost_usd"] for r in runs), 4)
-        total_findings = sum(r["findings_count"] for r in runs)
-        total_escalated = sum(r["escalated_count"] for r in runs)
-        avg_duration = round(sum(r["duration_s"] for r in runs) / total_runs, 1) if total_runs else 0.0
-        avg_tool_calls = round(sum(r["tool_calls"] for r in runs) / total_runs, 1) if total_runs else 0.0
-        by_mode = {}
-        for m in EXECUTION_MODES:
-            by_mode[m] = sum(1 for r in runs if r["execution_mode"] == m)
+        findings_by_run = self.get_all_findings_by_run([r["run_id"] for r in runs])
+        events = self.list_events(limit=500)
+        m = compute_mode_metrics(runs, findings_by_run, events)
+        by_mode = {em: sum(1 for r in runs if r["execution_mode"] == em) for em in EXECUTION_MODES}
         return {
-            "total_runs": total_runs,
-            "completed_runs": completed,
-            "failed_or_stopped_runs": failed,
-            "total_cost_usd": total_cost,
-            "total_findings": total_findings,
-            "total_escalated": total_escalated,
-            "escalation_rate": round(total_escalated / total_findings, 4) if total_findings else 0.0,
-            "avg_duration_s": avg_duration,
-            "avg_tool_calls": avg_tool_calls,
+            "total_runs": m["total_runs"],
+            "completed_runs": m["successful_runs"],
+            "failed_or_stopped_runs": m["failed_runs"] + m["incomplete_runs"],
+            "total_cost_usd": m["total_cost_usd"],
+            "total_findings": m["total_findings"],
+            "total_escalated": m["escalated_findings"],
+            "escalation_rate": m["human_escalation_rate"] or 0.0,
+            "avg_duration_s": m["avg_duration_s"] or 0.0,
+            "avg_tool_calls": m["avg_tool_calls"] or 0.0,
             "by_execution_mode": by_mode,
         }
 
@@ -600,8 +618,8 @@ def get_store(session_id: str | None = None, force_public_demo: bool | None = No
     """Return a local persistent OpsStore or a session-isolated public-demo OpsStore."""
     public_demo = config.is_public_demo() if force_public_demo is None else force_public_demo
     if public_demo:
-        cleanup_stale_sessions()
         sid = validate_safe_id(session_id or f"sess_{uuid.uuid4().hex[:12]}", label="session_id")
+        cleanup_stale_sessions(active_session_id=sid)
         sess_root = safe_child_path(config.SESSIONS_DIR, sid)
         return OpsStore(
             db_path=sess_root / "ops.db",

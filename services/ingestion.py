@@ -530,6 +530,7 @@ def run_deterministic_precheck(
     date_from: str = "",
     date_to: str = "",
     supported_policies: list[str] | None = None,
+    authorized_dir: Path | None = None,
 ) -> dict:
     """Run an offline deterministic compliance pre-check (zero API calls, never live AI).
 
@@ -559,7 +560,7 @@ def run_deterministic_precheck(
             "contract_clause": clause,
             "confidence": 1.0,
         }
-        verification = verify_finding(candidate, terms=terms, db_path=db_path)
+        verification = verify_finding(candidate, terms=terms, db_path=db_path, authorized_dir=authorized_dir)
         if verification["status"] == "not_supported":
             return
         seq += 1
@@ -574,16 +575,16 @@ def run_deterministic_precheck(
     # Fetch scoped POs, invoices, credits read-only
     po_where, po_params = _filter_sql(supplier_ids, "po_date", date_from, date_to)
     po_sql = f"SELECT * FROM purchase_orders {'WHERE ' + po_where if po_where else ''} ORDER BY po_date, po_id"
-    pos = db.fetch_all(po_sql, tuple(po_params), db_path=db_path)
+    pos = db.fetch_all(po_sql, tuple(po_params), db_path=db_path, authorized_dir=authorized_dir)
 
     inv_where, inv_params = _filter_sql(supplier_ids, "invoice_date", date_from, date_to)
     inv_sql = f"SELECT * FROM invoices {'WHERE ' + inv_where if inv_where else ''} ORDER BY invoice_date, invoice_id"
-    invoices = db.fetch_all(inv_sql, tuple(inv_params), db_path=db_path)
+    invoices = db.fetch_all(inv_sql, tuple(inv_params), db_path=db_path, authorized_dir=authorized_dir)
 
-    contracts = db.fetch_all("SELECT * FROM contracts ORDER BY contract_id", db_path=db_path)
+    contracts = db.fetch_all("SELECT * FROM contracts ORDER BY contract_id", db_path=db_path, authorized_dir=authorized_dir)
     contracts_by_id = {c["contract_id"]: c for c in contracts}
-    pos_by_id = {p["po_id"]: p for p in db.fetch_all("SELECT * FROM purchase_orders", db_path=db_path)}
-    credits_count = int(db.fetch_all("SELECT COUNT(*) AS n FROM credits", db_path=db_path)[0]["n"])
+    pos_by_id = {p["po_id"]: p for p in db.fetch_all("SELECT * FROM purchase_orders", db_path=db_path, authorized_dir=authorized_dir)}
+    credits_count = int(db.fetch_all("SELECT COUNT(*) AS n FROM credits", db_path=db_path, authorized_dir=authorized_dir)[0]["n"])
     scope_records_count = len(pos) + len(invoices) + credits_count
 
     # 1. price_above_contract
@@ -712,6 +713,7 @@ def run_deterministic_precheck(
                     "AND po_date BETWEEN ? AND ? AND po_date BETWEEN ? AND ?",
                     (cid, q_start, q_end, t["start_date"], t["end_date"]),
                     db_path=db_path,
+                    authorized_dir=authorized_dir,
                 )[0]["s"]
                 threshold = t["rebate"]["quarterly_threshold_usd"]
                 if spend <= threshold:
@@ -721,6 +723,7 @@ def run_deterministic_precheck(
                     "SELECT COALESCE(SUM(amount), 0) AS s FROM credits WHERE contract_id = ? AND reason LIKE ?",
                     (cid, f"%rebate%{year}{q}%"),
                     db_path=db_path,
+                    authorized_dir=authorized_dir,
                 )[0]["s"]
                 if credited < owed - 1:
                     key = f"{cid}:{year}{q}"

@@ -66,6 +66,16 @@ def sanitize_csv_cell(value):
     return text
 
 
+def sanitize_markdown_text(text: str) -> str:
+    """Escape raw HTML tags, pipes, and newlines so untrusted text cannot corrupt Markdown reports."""
+    if not text:
+        return ""
+    s = str(text)
+    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    s = s.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+    return s.strip()
+
+
 def redact_secrets(text: str) -> str:
     """Remove API keys, bearer tokens, and active secret environment values from log/error text."""
     if not text:
