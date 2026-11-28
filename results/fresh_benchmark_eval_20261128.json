@@ -1,0 +1,358 @@
+{
+  "created_at_utc": "2026-11-28T23:49:38+00:00",
+  "benchmark_dataset": {
+    "dataset_id": "ds-20261128-174748-c40fd7",
+    "label": "Phase 4B Benchmark Dataset (30 POs, 31 Invoices, 2 Credits)",
+    "scope_records_count": 63,
+    "row_counts": {
+      "suppliers": 15,
+      "contracts": 10,
+      "purchase_orders": 30,
+      "invoices": 31,
+      "credits": 2
+    },
+    "supported_policies": [
+      "price_above_contract",
+      "off_contract",
+      "expired_contract",
+      "invoice_po_mismatch",
+      "duplicate_invoice",
+      "missed_rebate"
+    ]
+  },
+  "live_audit": {
+    "run_id": "audit-20261128-174748-c75f",
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "status": "completed",
+    "error": "",
+    "error_category": "",
+    "retries_attempted": 0,
+    "duration_s": 64.0,
+    "cost_usd": 0.2384,
+    "input_tokens": 14,
+    "output_tokens": 6680,
+    "cache_read_tokens": 45408,
+    "tool_calls": 22,
+    "turns": 6,
+    "score": {
+      "true_positives": 10,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "findings_detected": 10,
+      "verified_findings": 10,
+      "verified_exposure_usd": 23936.0,
+      "planted_exposure_usd": 23936.0,
+      "claimed_amount_errors": 0,
+      "escalated_findings": 0,
+      "escalation_rate": 0.0,
+      "per_type": {
+        "price_above_contract": {
+          "planted": 2,
+          "found": 2,
+          "false_positives": 0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "off_contract": {
+          "planted": 2,
+          "found": 2,
+          "false_positives": 0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "expired_contract": {
+          "planted": 2,
+          "found": 2,
+          "false_positives": 0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "invoice_po_mismatch": {
+          "planted": 2,
+          "found": 2,
+          "false_positives": 0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "duplicate_invoice": {
+          "planted": 1,
+          "found": 1,
+          "false_positives": 0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "missed_rebate": {
+          "planted": 1,
+          "found": 1,
+          "false_positives": 0,
+          "precision": 1.0,
+          "recall": 1.0
+        }
+      },
+      "missed_issues": [],
+      "false_positive_findings": []
+    },
+    "exposure_analysis": {
+      "verified_finding_count": 10,
+      "gross_verified_exposure_usd": 23936.0,
+      "deduplicated_exposure_usd": 23936.0,
+      "overlap_adjustment_usd": 0.0,
+      "overlap_count": 0,
+      "overlapping_transactions": [],
+      "rebate_interaction_notes": [],
+      "methodology_note": "No transaction-level overlaps detected across 10 verified finding(s) (gross sum and conservative deduplicated estimate both $23,936.00; independent findings are preserved in full). Detected exposure represents simulated/verified dollars at risk, not realized loss or recovered cash."
+    },
+    "findings": [
+      {
+        "issue_type": "price_above_contract",
+        "supplier_id": "S01",
+        "contract_id": "C01",
+        "record_ids": [
+          "PO-70017"
+        ],
+        "amount_at_risk_usd": 1120.0,
+        "evidence": "PO-70017 (2026-05-18) DM-1022 aluminum bar stock, 800 ft at $15.65 vs C01 contract price $14.25; overcharge $1.40 x 800 = $1,120. Invoice INV-750017 billed at $15.65.",
+        "contract_clause": "C01 Pricing: prices firm for full term; changes require signed amendment",
+        "confidence": 0.95,
+        "verification": {
+          "status": "verified",
+          "computed_amount_usd": 1120.0,
+          "notes": [
+            "PO-70017: $15.65 vs $14.25 x 800 = $1,120.00 over."
+          ]
+        },
+        "needs_review": false,
+        "review_status": "auto_accepted",
+        "finding_id": "F-001"
+      },
+      {
+        "issue_type": "price_above_contract",
+        "supplier_id": "S03",
+        "contract_id": "C03",
+        "record_ids": [
+          "PO-70010"
+        ],
+        "amount_at_risk_usd": 175.0,
+        "evidence": "PO-70010 (2026-03-27) MRO-207 hydraulic oil, 25 pails at $71.50 vs C03 contract price $64.50; $7.00 x 25 = $175. Invoice INV-750010 billed at $71.50.",
+        "contract_clause": "C03 Pricing: prices firm for full term; changes require signed amendment",
+        "confidence": 0.95,
+        "verification": {
+          "status": "verified",
+          "computed_amount_usd": 175.0,
+          "notes": [
+            "PO-70010: $71.50 vs $64.50 x 25 = $175.00 over."
+          ]
+        },
+        "needs_review": false,
+        "review_status": "auto_accepted",
+        "finding_id": "F-002"
+      },
+      {
+        "issue_type": "expired_contract",
+        "supplier_id": "S04",
+        "contract_id": "C04",
+        "record_ids": [
+          "PO-70022"
+        ],
+        "amount_at_risk_usd": 9400.0,
+        "evidence": "PO-70022 dated 2026-07-10 references C04, which expired 2026-06-30 with no auto-renewal. FAC-100 janitorial, $9,400.",
+        "contract_clause": "C04 Term: expires June 30, 2026; renewal not automatic",
+        "confidence": 0.95,
+        "verification": {
+          "status": "verified",
+          "computed_amount_usd": 9400.0,
+          "notes": [
+            "PO-70022 dated 2026-07-10; C04 ran 2024-07-01 to 2026-06-30."
+          ]
+        },
+        "needs_review": false,
+        "review_status": "auto_accepted",
+        "finding_id": "F-003"
+      },
+      {
+        "issue_type": "expired_contract",
+        "supplier_id": "S04",
+        "contract_id": "C04",
+        "record_ids": [
+          "PO-70028"
+        ],
+        "amount_at_risk_usd": 2500.0,
+        "evidence": "PO-70028 dated 2026-08-14 references C04, which expired 2026-06-30 with no auto-renewal. FAC-110 HVAC PM, 2 x $1,250 = $2,500.",
+        "contract_clause": "C04 Term: expires June 30, 2026; renewal not automatic",
+        "confidence": 0.95,
+        "verification": {
+          "status": "verified",
+          "computed_amount_usd": 2500.0,
+          "notes": [
+            "PO-70028 dated 2026-08-14; C04 ran 2024-07-01 to 2026-06-30."
+          ]
+        },
+        "needs_review": false,
+        "review_status": "auto_accepted",
+        "finding_id": "F-004"
+      },
+      {
+        "issue_type": "off_contract",
+        "supplier_id": "S11",
+        "contract_id": "C03",
+        "record_ids": [
+          "PO-70011"
+        ],
+        "amount_at_risk_usd": 936.0,
+        "evidence": "PO-70011 (2026-04-06) to non-contracted supplier S11 in MRO, $936 (90 x $10.40, item QP-311). Active MRO contracts C03 (Keystone) and C08 (Ironclad) covered that date.",
+        "contract_clause": "C03 Exclusivity",
+        "confidence": 0.9,
+        "verification": {
+          "status": "verified",
+          "computed_amount_usd": 936.0,
+          "notes": [
+            "PO-70011: $936.00 with non-contracted S11; covered by C03, C08."
+          ]
+        },
+        "needs_review": false,
+        "review_status": "auto_accepted",
+        "finding_id": "F-005"
+      },
+      {
+        "issue_type": "off_contract",
+        "supplier_id": "S15",
+        "contract_id": "C09",
+        "record_ids": [
+          "PO-70025"
+        ],
+        "amount_at_risk_usd": 4797.0,
+        "evidence": "PO-70025 (2026-07-28) to non-contracted supplier S15 in IT & Software, $4,797 (3 x $1,599, item TM-901). Active IT contracts C07 (CloudPeak) and C09 (Meridian) covered that date.",
+        "contract_clause": "C09 Exclusivity",
+        "confidence": 0.85,
+        "verification": {
+          "status": "verified",
+          "computed_amount_usd": 4797.0,
+          "notes": [
+            "PO-70025: $4,797.00 with non-contracted S15; covered by C07, C09."
+          ]
+        },
+        "needs_review": false,
+        "review_status": "auto_accepted",
+        "finding_id": "F-006"
+      },
+      {
+        "issue_type": "invoice_po_mismatch",
+        "supplier_id": "S05",
+        "contract_id": "C05",
+        "record_ids": [
+          "INV-750005"
+        ],
+        "amount_at_risk_usd": 700.0,
+        "evidence": "INV-750005 bills 5 loads at $2,490 = $12,450 against PO-70005 at $2,350 = $11,750 (also the C05 contract price). Excess $700.",
+        "contract_clause": "C05 Payment Terms: invoice must not exceed PO quantity or price",
+        "confidence": 0.95,
+        "verification": {
+          "status": "verified",
+          "computed_amount_usd": 700.0,
+          "notes": [
+            "INV-750005: 5 x $2490.00 vs PO-70005: 5 x $2350.00 (difference $700.00)."
+          ]
+        },
+        "needs_review": false,
+        "review_status": "auto_accepted",
+        "finding_id": "F-007"
+      },
+      {
+        "issue_type": "invoice_po_mismatch",
+        "supplier_id": "S09",
+        "contract_id": "C09",
+        "record_ids": [
+          "INV-750021"
+        ],
+        "amount_at_risk_usd": 578.0,
+        "evidence": "INV-750021 bills 16 monitors at $289 = $4,624 against PO-70021 for 14 = $4,046. Excess 2 units, $578.",
+        "contract_clause": "C09 Payment Terms: invoice must not exceed PO quantity or price",
+        "confidence": 0.95,
+        "verification": {
+          "status": "verified",
+          "computed_amount_usd": 578.0,
+          "notes": [
+            "INV-750021: 16 x $289.00 vs PO-70021: 14 x $289.00 (difference $578.00)."
+          ]
+        },
+        "needs_review": false,
+        "review_status": "auto_accepted",
+        "finding_id": "F-008"
+      },
+      {
+        "issue_type": "duplicate_invoice",
+        "supplier_id": "S03",
+        "contract_id": "C03",
+        "record_ids": [
+          "INV-750019",
+          "INV-750031"
+        ],
+        "amount_at_risk_usd": 1570.0,
+        "evidence": "INV-750019 (2026-06-29) and INV-750031 (2026-07-02) both bill PO-70019 for 200 x $7.85 = $1,570. PO is for 200 units only; second invoice duplicates $1,570.",
+        "contract_clause": "C03 Payment Terms: invoice must not exceed PO quantity",
+        "confidence": 0.95,
+        "verification": {
+          "status": "verified",
+          "computed_amount_usd": 1570.0,
+          "notes": [
+            "2 invoices for the same PO and amount $1,570.00."
+          ]
+        },
+        "needs_review": false,
+        "review_status": "auto_accepted",
+        "finding_id": "F-009"
+      },
+      {
+        "issue_type": "missed_rebate",
+        "supplier_id": "S02",
+        "contract_id": "C02",
+        "record_ids": [
+          "C02:2026Q2"
+        ],
+        "amount_at_risk_usd": 2160.0,
+        "evidence": "C02 Q2 2026 purchases (PO dates): PO-70012 $30,720 + PO-70016 $20,160 + PO-70020 $21,120 = $72,000 > $60,000 threshold. 3% rebate = $2,160, due by 2026-07-30. No C02 credit recorded.",
+        "contract_clause": "C02 Section 4 Volume Rebate",
+        "confidence": 0.85,
+        "verification": {
+          "status": "verified",
+          "computed_amount_usd": 2160.0,
+          "notes": [
+            "C02:2026Q2: spend $72,000.00 > $60,000; owed $2,160.00, credited $0.00."
+          ]
+        },
+        "needs_review": false,
+        "review_status": "auto_accepted",
+        "finding_id": "F-010"
+      }
+    ],
+    "final_text": "# Contract-Compliance Audit Brief: Granite Ridge Manufacturing (data through 2026-09-30)\n\n## 1. Summary\nI recorded 10 findings, and the verifier confirmed every one. Together they put **$23,936** at risk. Three things matter most:\n- **The Brightway facilities contract (C04) expired on 2026-06-30, but POs kept being issued against it.** That is $11,900 across PO-70022 and PO-70028, with no signed renewal. This is the largest exposure, and it will grow each month janitorial service continues.\n- **Two non-contract purchases were made where active contracts already covered the category.** Together they total $5,733.\n- **About $6,303 can be recovered directly from suppliers.** That covers a $2,160 rebate Northline never credited, one invoice billed twice ($1,570), two invoices that exceed their POs ($1,278), and two POs priced above contract ($1,295).\n\n## 2. Findings by issue type\n| Issue type | Findings | Verified $ at risk |\n|---|---|---|\n| expired_contract | 2 | $11,900 |\n| off_contract | 2 | $5,733 |\n| missed_rebate | 1 | $2,160 |\n| duplicate_invoice | 1 | $1,570 |\n| price_above_contract | 2 | $1,295 |\n| invoice_po_mismatch | 2 | $1,278 |\n| **Total** | **10** | **$23,936** |\n\n## 3. Top findings\n- **F-003** expired_contract: PO-70022 (2026-07-10), Brightway (S04), janitorial, written against expired C04. **$9,400**\n- **F-006** off_contract: PO-70025 (2026-07-28), non-contract supplier S15, IT & Software. Contracts C07 and C09 were active. **$4,797**\n- **F-004** expired_contract: PO-70028 (2026-08-14), Brightway (S04), HVAC maintenance, written against expired C04. **$2,500**\n- **F-010** missed_rebate: C02:2026Q2, Northline (S02). Q2 purchases were $72,000, above the $60,000 threshold. The 3% rebate was due by 2026-07-30 and nothing has been credited. **$2,160**\n- **F-009** duplicate_invoice: INV-750019 and INV-750031 both bill PO-70019, Keystone (S03), 200 \u00d7 $7.85. **$1,570**\n- **F-001** price_above_contract: PO-70017, Apex (S01), DM-1022 at $15.65 against the $14.25 contract price, \u00d7 800. **$1,120**\n- **F-005** off_contract: PO-70011, non-contract supplier S11, MRO. Contracts C03 and C08 were active. **$936**\n- **F-007** invoice_po_mismatch: INV-750005, Swift Freight (S05), billed at $2,490 per load against the $2,350 PO and contract price, \u00d7 5. **$700**\n- **F-008** invoice_po_mismatch: INV-750021, Meridian (S09), billed for 16 monitors against a PO for 14. **$578**\n- **F-002** price_above_contract: PO-70010, Keystone (S03), MRO-207 at $71.50 against the $64.50 contract price, \u00d7 25. **$175**\n\n## 4. Recommended actions (most valuable first)\n1. **Sort out Brightway (C04) now.** Either sign a renewal or extension, or run a sourcing event. Stop issuing POs against C04: the two already issued total $11,900, and monthly janitorial service will keep adding to that.\n2. **Ask Northline for the $2,160 Q2 rebate** under C02 Section 4. It was due 2026-07-30.\n3. **Stop or reverse payment on duplicate invoice INV-750031** ($1,570, Keystone).\n4. **Short-pay or get credits on the over-billed invoices**, as each contract allows:\n   - INV-750005 (Swift): $700\n   - INV-750021 (Meridian): $578, unless the 2 extra monitors were actually received and a PO change is approved\n   - INV-750017 (Apex): $1,120 above contract\n   - INV-750010 (Keystone): $175 above contract\n5. **Fix the PO prices** for DM-1022 (Apex) and MRO-207 (Keystone) in the catalog or system so the overcharges don't repeat.\n6. **Send the off-contract buys to contracted suppliers going forward.** That means PO-70025 to C09 or C07, and PO-70011 to C03 or C08. Remind the requesters that these contracts have exclusivity clauses.\n\n## 5. Needs human review\nAll 10 findings were verified, and none was flagged for review. Three judgment calls are worth a quick check:\n- **Northline rebate (F-010):** I counted Q2 purchases by PO date. PO-70020 was dated 2026-06-15 but invoiced on 2026-07-03. If Northline counts by invoice date, its Q2 total is $50,880, which is below the threshold. Expect pushback, and confirm what \"purchases\" means in the contract.\n- **Off-contract buys (F-005, F-006):** I didn't check whether items QP-311 and TM-901 are actually on the active contracts' price lists. If they aren't, these may be justified exceptions rather than leakage.\n- **Not yet due:** Apex (C01) Q3 2026 purchases were $159,975, above the $150,000 threshold, so Apex should owe a rebate of about $3,200. That credit isn't due until 2026-10-30, so it isn't a finding yet. Track it."
+  },
+  "live_ask_sanity_check": {
+    "run_id": "ask-20261128-174852-e24e",
+    "question": "Which supplier had the largest dollar compliance exposure in this dataset, and which specific PO or invoice IDs explain it?",
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "status": "budget_exhausted",
+    "error": "",
+    "duration_s": 46.5,
+    "cost_usd": 0.2188,
+    "input_tokens": 10,
+    "output_tokens": 5889,
+    "cache_read_tokens": 22231,
+    "tool_calls": 20,
+    "turns": 4,
+    "findings_count": 7,
+    "final_text": "**Brightway Facility Services (S04) has the largest exposure: $11,900.** It comes from two POs placed after its contract, C04, expired on 2026-06-30. The contract does not renew automatically and needs a signed extension.\n\n- **PO-70022** (2026-07-10): monthly janitorial service, $9,400, billed on INV-750022\n- **PO-70028** (2026-08-14): HVAC maintenance visits, 2 \u00d7 $1,250 = $2,500, billed on INV-750028\n\nBoth were checked and confirmed (F-001, F-002). If the work is ongoing, C04 needs to be renewed or rebid.\n\n**Exposure by supplier:**\n\n| Supplier | Exposure | Records | Issue | Status |\n|---|---|---|---|---|\n| S04 Brightway | **$11,900** | PO-70022, PO-70028 | Ordered after contract expired | Confirmed |\n| S15 | $4,797 | PO-70025 | Bought from a supplier with no contract while IT contracts C07 and C09 were active | Confirmed (F-003) |\n| S02 Northline | $2,160 | C02 Q2 2026 | Rebate unpaid: Q2 spend was $72,000 against a $60,000 threshold; 3% was due by 2026-07-30 | Confirmed (F-004) |\n| S03 Keystone | $1,745 | INV-750019 + INV-750031 ($1,570); PO-70010 ($175) | PO-70019 billed twice; MRO-207 priced at $71.50 vs $64.50 contract | Duplicate confirmed (F-005); price issue not recorded |\n| S01 Apex | $1,120 | PO-70017 | DM-1022 priced at $15.65 vs $14.25 contract, 800 ft | Confirmed (F-006) |\n| S11 | $936 | PO-70011 | Bought from a supplier with no contract while MRO contracts C03 and C08 were active | Confirmed (F-007) |\n| S05 Swift | $700 | INV-750005 | Billed $2,490 per load vs $2,350 on the PO and contract | Not recorded |\n| S09 Meridian | $578 | INV-750021 | Billed 16 monitors vs 14 on the PO | Not recorded |\n\n**Notes:**\n- **Three findings are not recorded.** I ran out of tool calls before saving PO-70010, INV-750005 and INV-750021. My figures come straight from the PO and invoice data, but they still need to be recorded in a follow-up pass. Even with them added, S04 is still the largest exposure.\n- **No action needed yet on Apex's Q3 rebate.** Q3 spend was $159,975, which earns the rebate, but the credit isn't due until 2026-10-30. Apex's Q1 rebate of $3,254.70 was credited (CR-701).\n- **Professional Services POs are not issues.** PO-70013 and PO-70027 are in a category with no active contract."
+  },
+  "combined_live_cost_usd": 0.4572,
+  "ops_monitoring_verification": {
+    "live_runs_recorded": 2,
+    "paid_live_api_cost_usd": 0.4572,
+    "historical_replay_cost_usd": 0.7141,
+    "live_pending_review_backlog": 0
+  }
+}

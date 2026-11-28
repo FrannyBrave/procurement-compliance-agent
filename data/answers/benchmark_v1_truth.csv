@@ -1,0 +1,11 @@
+issue_id,issue_type,supplier_id,contract_id,record_ids,impact_usd,description
+BM-001,price_above_contract,S01,C01,PO-70017,1120.0,DM-1022 billed at $15.65 vs C01 $14.25 x 800
+BM-002,price_above_contract,S03,C03,PO-70010,175.0,MRO-207 billed at $71.50 vs C03 $64.50 x 25
+BM-003,expired_contract,S04,C04,PO-70022,9400.0,PO dated after C04 expiration 2026-06-30
+BM-004,expired_contract,S04,C04,PO-70028,2500.0,PO dated after C04 expiration 2026-06-30
+BM-005,off_contract,S11,C03,PO-70011,936.0,Off-contract MRO purchase with S11 while C03/C08 active
+BM-006,off_contract,S15,C09,PO-70025,4797.0,Off-contract IT hardware purchase with S15 while C09 active
+BM-007,invoice_po_mismatch,S05,C05,INV-750005,700.0,Invoice unit price above PO
+BM-008,invoice_po_mismatch,S09,C09,INV-750021,578.0,Invoice quantity above PO
+BM-009,duplicate_invoice,S03,C03,INV-750019;INV-750031,1570.0,Duplicate invoice for same PO and amount
+BM-010,missed_rebate,S02,C02,C02:2026Q2,2160.0,"C02 Q2 spend exceeded $60,000; 3% rebate overdue"
