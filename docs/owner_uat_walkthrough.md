@@ -67,16 +67,16 @@ Then open your browser to: **http://localhost:8501**
 
 ---
 
-## 3. Portfolio-Owner Feedback Template (Complete After Your Walkthrough)
+## 3. Portfolio-Owner UAT Results *(Executed 2026-11-28 — Public Demo Mode)*
 
 | Workflow | Status (`PASS` / `FAIL`) | Usability Notes / Defects Observed |
 |---|---|---|
-| 1. Executive Overview | | |
-| 2. Templates & Sample Ingestion | | |
-| 3. Invalid Upload Rejection | | |
-| 4. Offline Deterministic Pre-Check | | |
-| 5. Human Review & Immutability | | |
-| 6. Report & CSV Downloads | | |
-| 7. Monitoring, Evals & Isolation | | |
+| 1. Executive Overview | **PASS** | Verified by portfolio owner; no defects reported. |
+| 2. Templates & Sample Ingestion | **PASS** | Verified by portfolio owner; no defects reported. |
+| 3. Invalid Upload Rejection | **PASS** | Verified by portfolio owner; no defects reported. |
+| 4. Offline Deterministic Pre-Check | **PASS** | Verified by portfolio owner; no defects reported. |
+| 5. Human Review & Immutability | **PASS** | Verified by portfolio owner; no defects reported. |
+| 6. Report & CSV Downloads | **PASS** | Verified by portfolio owner; no defects reported. |
+| 7. Monitoring, Evals & Isolation | **PASS** | Verified by portfolio owner; no defects reported. |
 
-**Defect Reporting:** If you encounter any bug or confusing wording, note the workflow number, exact action taken, what you saw, and what you expected, and share it with me before Phase 4B.
+**Overall Portfolio-Owner UAT Outcome:** **7 / 7 PASS** (conducted locally on `2026-11-28` at `http://127.0.0.1:8501` in `PROCUREAI_PUBLIC_DEMO=1` mode; external enterprise customer UAT not performed).
