@@ -1,0 +1,11 @@
+supplier_id,supplier_name,category,contract_id,start_date,end_date,payment_terms_days,rebate_rule
+S01,Apex Industrial Metals,Direct Materials,C01,2025-07-01,2027-06-30,45,"2.0% if quarterly spend > $150,000 (due 30d after quarter end)"
+S02,Northline Polymers,Direct Materials,C02,2025-10-01,2027-09-30,30,"3.0% if quarterly spend > $60,000 (due 30d after quarter end)"
+S03,Keystone MRO Supply,MRO,C03,2025-01-01,2027-12-31,30,None
+S04,Brightway Facility Services,Facilities,C04,2024-07-01,2026-06-30,30,None
+S05,Swift Freight Partners,Logistics & Freight,C05,2025-04-01,2027-03-31,30,None
+S09,Meridian IT Hardware,IT & Software,C09,2025-11-01,2027-10-31,30,None
+S11,QuickParts Online,MRO,,,,,No contract
+S13,Summit Strategy Consulting,Professional Services,,,,,No contract
+S14,Ledger & Pine Advisory,Professional Services,,,,,No contract
+S15,TechMart Retail,IT & Software,,,,,No contract

@@ -1,0 +1,31 @@
+po_id,po_date,supplier_id,category,item_code,description,quantity,unit_price,amount,contract_id,requester,business_unit
+PO-70001,2026-01-14,S01,Direct Materials,DM-1010,"Cold-rolled steel sheet, 16 gauge",45,1185.0,53325.0,C01,S. Patel,Plant A
+PO-70002,2026-01-28,S02,Direct Materials,DM-2001,HDPE resin pellets,10000,1.92,19200.0,C02,L. Novak,Plant A
+PO-70003,2026-02-05,S01,Direct Materials,DM-1010,"Cold-rolled steel sheet, 16 gauge",50,1185.0,59250.0,C01,J. Alvarez,Plant A
+PO-70004,2026-02-12,S03,MRO,MRO-114,"Nitrile gloves, box of 100",120,11.4,1368.0,C03,M. Chen,Plant A
+PO-70005,2026-02-20,S05,Logistics & Freight,LOG-501,"FTL dry van, Chicago to Dallas",5,2350.0,11750.0,C05,S. Patel,Distribution
+PO-70006,2026-02-24,S01,Direct Materials,DM-1031,"Stainless tube 304, 1.5 in",1200,22.8,27360.0,C01,S. Patel,Corporate
+PO-70007,2026-03-02,S04,Facilities,FAC-100,"Janitorial service, Plant A (monthly)",1,9400.0,9400.0,C04,M. Chen,Corporate
+PO-70008,2026-03-11,S09,IT & Software,IT-901,"Business laptop, 14 in, 32GB",6,1340.0,8040.0,C09,J. Alvarez,Plant A
+PO-70009,2026-03-19,S01,Direct Materials,DM-1022,"Aluminum bar stock 6061, 2 in",1600,14.25,22800.0,C01,R. Okafor,Plant A
+PO-70010,2026-03-27,S03,MRO,MRO-207,"Hydraulic oil ISO 46, 5 gal",25,71.5,1787.5,C03,R. Okafor,Plant B
+PO-70011,2026-04-06,S11,MRO,QP-311,Ball bearing 6205-2RS (web order),90,10.4,936.0,,L. Novak,Distribution
+PO-70012,2026-04-11,S02,Direct Materials,DM-2001,HDPE resin pellets,16000,1.92,30720.0,C02,L. Novak,Plant A
+PO-70013,2026-04-17,S13,Professional Services,PS-100,"Strategy workshop, daily rate",3,4200.0,12600.0,,S. Patel,Plant A
+PO-70014,2026-04-22,S01,Direct Materials,DM-1010,"Cold-rolled steel sheet, 16 gauge",18,1185.0,21330.0,C01,M. Chen,Distribution
+PO-70015,2026-05-04,S05,Logistics & Freight,LOG-502,"FTL dry van, Chicago to Atlanta",4,2180.0,8720.0,C05,M. Chen,Plant A
+PO-70016,2026-05-09,S02,Direct Materials,DM-2014,"Polycarbonate sheet 4x8, 1/4 in",120,168.0,20160.0,C02,M. Chen,Corporate
+PO-70017,2026-05-18,S01,Direct Materials,DM-1022,"Aluminum bar stock 6061, 2 in",800,15.65,12520.0,C01,J. Alvarez,Corporate
+PO-70018,2026-06-01,S04,Facilities,FAC-110,HVAC preventive maintenance visit,2,1250.0,2500.0,C04,S. Patel,Distribution
+PO-70019,2026-06-08,S03,MRO,MRO-311,Ball bearing 6205-2RS,200,7.85,1570.0,C03,M. Chen,Corporate
+PO-70020,2026-06-15,S02,Direct Materials,DM-2001,HDPE resin pellets,11000,1.92,21120.0,C02,S. Patel,Corporate
+PO-70021,2026-06-24,S09,IT & Software,IT-905,27 in monitor,14,289.0,4046.0,C09,J. Alvarez,Plant A
+PO-70022,2026-07-10,S04,Facilities,FAC-100,"Janitorial service, Plant A (monthly)",1,9400.0,9400.0,C04,R. Okafor,Plant B
+PO-70023,2026-07-14,S01,Direct Materials,DM-1010,"Cold-rolled steel sheet, 16 gauge",70,1185.0,82950.0,C01,M. Chen,Corporate
+PO-70024,2026-07-22,S05,Logistics & Freight,LOG-510,"LTL pallet, regional",28,145.0,4060.0,C05,M. Chen,Plant B
+PO-70025,2026-07-28,S15,IT & Software,TM-901,"Business laptop, 14 in, 32GB (retail)",3,1599.0,4797.0,,J. Alvarez,Plant A
+PO-70026,2026-08-05,S02,Direct Materials,DM-2014,"Polycarbonate sheet 4x8, 1/4 in",50,168.0,8400.0,C02,L. Novak,Distribution
+PO-70027,2026-08-08,S14,Professional Services,PS-200,"Audit advisory, hourly",24,275.0,6600.0,,R. Okafor,Corporate
+PO-70028,2026-08-14,S04,Facilities,FAC-110,HVAC preventive maintenance visit,2,1250.0,2500.0,C04,M. Chen,Distribution
+PO-70029,2026-08-18,S03,MRO,MRO-415,V-belt B48,40,18.2,728.0,C03,J. Alvarez,Plant B
+PO-70030,2026-08-26,S01,Direct Materials,DM-1010,"Cold-rolled steel sheet, 16 gauge",65,1185.0,77025.0,C01,R. Okafor,Distribution

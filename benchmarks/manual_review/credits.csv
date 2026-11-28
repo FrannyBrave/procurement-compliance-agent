@@ -1,0 +1,3 @@
+credit_id,supplier_id,contract_id,credit_date,amount,reason
+CR-701,S01,C01,2026-04-18,3254.7,Volume rebate 2026Q1
+CR-702,S03,C03,2026-06-20,148.5,Damaged goods return
