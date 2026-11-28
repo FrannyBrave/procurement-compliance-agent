@@ -144,14 +144,16 @@ def analyze_exposure(findings: list[dict], po_for_invoice: dict[str, str] | None
     if overlaps:
         note = (
             f"Identified {len(overlaps)} overlapping transaction(s) shared across multiple verified findings "
-            f"(gross ${gross:,.2f} vs. conservative deduplicated estimate ${deduplicated:,.2f}). "
-            "Exposure represents verified compliance dollars at risk, not realized cash recovery."
+            f"(gross sum ${gross:,.2f} vs. conservative maximum-per-overlapping-transaction estimate ${deduplicated:,.2f}; "
+            "limitation: capping overlapping findings at max(amount) avoids double-counting a shared PO/invoice "
+            "but may slightly understate exposure when partial independent overcharges stack). "
+            "Detected exposure represents simulated/verified dollars at risk, not realized loss or recovered cash."
         )
     else:
         note = (
             f"No transaction-level overlaps detected across {len(verified)} verified finding(s) "
-            f"(gross and deduplicated exposure both ${gross:,.2f}). "
-            "Exposure represents verified compliance dollars at risk, not realized cash recovery."
+            f"(gross sum and conservative deduplicated estimate both ${gross:,.2f}; independent findings are preserved in full). "
+            "Detected exposure represents simulated/verified dollars at risk, not realized loss or recovered cash."
         )
 
     return {

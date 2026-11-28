@@ -501,8 +501,9 @@ elif page == "Data Ingestion":
         for w in warns:
             st.warning(w)
         if errs:
-            store.log_event("WARNING", "validation", f"Rejected upload ({len(errs)} validation errors)")
-            st.error(f"Validation failed with {len(errs)} error(s). No snapshot was created.")
+            noun = "error" if len(errs) == 1 else "errors"
+            store.log_event("WARNING", "validation", f"Rejected upload ({len(errs)} validation {noun})")
+            st.error(f"Validation failed with {len(errs)} {noun}. No snapshot was created.")
             for e in errs[:20]:
                 st.markdown(f"- {e}")
         elif desc:
