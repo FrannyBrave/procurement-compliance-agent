@@ -1,6 +1,6 @@
 # ProcureAI — Phase 1 Technical Implementation Plan
 
-This document translates the ProcureAI project brief and [Business Requirements & AI Feasibility Assessment](business_requirements_and_feasibility.md) into a concrete engineering plan that **extends** (never rebuilds) the existing repository on branch `feature/enterprise-procureai`.
+This document translates the ProcureAI project brief and [Business Requirements & AI Feasibility Assessment](business_requirements_and_feasibility.md) into a concrete engineering plan that **extends** (never rebuilds) the existing repository on branch `feature/enterprise-procureai`. Detailed Phase 3 operational metrics, financial exposure deduplication, retry policies, and security controls are documented in [Operational Monitoring, Reliability & Security Architecture](monitoring_reliability_and_security.md).
 
 ---
 
