@@ -56,3 +56,17 @@ Verified live on [https://procureai-compliance-demo.streamlit.app/](https://proc
 - [x] Sample batch ingestion (`8` POs / `9` invoices / `1` credit), valid custom CSV upload (`2` POs, `3` supported PO policies, `3` invoice/rebate policies gated off), invalid CSV rejection (`2` row-level errors, no snapshot created), offline deterministic pre-check (`5` findings, `$20,438.10`, `$0.00` cost), human review approval + immutable check + audit trail, and `.md`/`csv` report downloads all verified.
 - [x] Independent second browser tab confirmed full cross-session visitor isolation (Tab 2 saw only clean baseline with `2` runs and `F-026` still `pending`).
 - [x] Default Streamlit Community Cloud Python runtime ran all dependencies cleanly without errors; redeployment with Python 3.14 was determined unnecessary.
+
+---
+
+## 6. Post-Remediation Hosted Verification *(Verified `2026-11-28`, after the independent review)*
+
+Section 5 is retained as the historical record of the first deployment. After the independent review remediation (findings M-1 to M-5, L-1 to L-3), the hosted app was rebooted onto branch `feature/enterprise-procureai` at commit `3d4030c` and re-verified on [https://procureai-compliance-demo.streamlit.app/](https://procureai-compliance-demo.streamlit.app/):
+- [x] **Hosted build matches `3d4030c`:** uploaders show the new server-level limit (**`5MB per file`**, previously Streamlit's default 200 MB), and Metric Definitions show the new **"Gross vs. Conservative Overlap-Adjusted Exposure"** terminology.
+- [x] **Startup:** app loads without errors; Overview shows the historical replay (`$74,037.25`, `26` findings).
+- [x] **Public demonstration mode & storage:** sidebar shows **Public Demo · Session-Isolated**; runtime configuration reports `public_demo_mode = True` and `storage_mode = session_isolated_temp_sqlite`.
+- [x] **Live API disabled:** **Run Live Claude Audit** is disabled; `Live Paid API Cost` remains `$0.00`.
+- [x] **Scope date validation:** a malformed start date (`02/01/2026`) is rejected with an error and no run is created.
+- [x] **Scoped deterministic pre-check:** start date `2026-07-01` on the baseline produced `9` findings, `$46,027.67` verified exposure, `$0.00` cost, with report downloads available (identical to the local run of the same scope).
+- [x] **Cross-session isolation:** a fresh second browser tab saw only the `2` historical runs, not the pre-check created in the first tab.
+- [x] **Zero additional paid API spend:** no live Claude API calls were made during remediation or verification.
