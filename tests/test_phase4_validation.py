@@ -136,3 +136,20 @@ def test_original_baseline_dataset_and_historical_eval_integrity():
     assert scored["recall"] == 1.0
     assert scored["f1"] == 1.0
     assert scored["usd_found"] == 74037.25
+
+
+def test_streamlit_secrets_enforces_public_demo_server_side(monkeypatch):
+    """Verify agent/config.py honors PROCUREAI_PUBLIC_DEMO set via st.secrets on Streamlit Cloud."""
+    import sys
+
+    monkeypatch.setattr(config, "PUBLIC_DEMO_MODE", False)
+    monkeypatch.setattr(config, "DISABLE_LIVE", False)
+    monkeypatch.delenv("PROCUREAI_PUBLIC_DEMO", raising=False)
+    monkeypatch.delenv("AGENT_DISABLE_LIVE", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-a-real-key-9999")
+
+    fake_st = NS(secrets={"PROCUREAI_PUBLIC_DEMO": "1"})
+    monkeypatch.setitem(sys.modules, "streamlit", fake_st)
+    assert config.is_public_demo() is True
+    allowed, reason = config.live_execution_allowed()
+    assert not allowed and "public demonstration" in reason.lower()

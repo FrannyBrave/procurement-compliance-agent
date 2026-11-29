@@ -57,18 +57,34 @@ PRICING = {
 }
 
 
+def _setting(name: str, default: str = "") -> str:
+    """Read a config flag from environment first, falling back to Streamlit secrets if active."""
+    val = os.getenv(name)
+    if val is not None:
+        return val
+    try:
+        import sys
+        if "streamlit" in sys.modules:
+            st_mod = sys.modules["streamlit"]
+            if name in st_mod.secrets:
+                return str(st_mod.secrets[name])
+    except Exception:
+        pass
+    return default
+
+
 def is_public_demo() -> bool:
     """True when running in session-isolated public demonstration mode."""
-    return PUBLIC_DEMO_MODE or os.getenv("PROCUREAI_PUBLIC_DEMO", "0") == "1"
+    return PUBLIC_DEMO_MODE or _setting("PROCUREAI_PUBLIC_DEMO", "0") == "1"
 
 
 def live_execution_allowed() -> tuple[bool, str]:
     """Server-side check for live Anthropic API execution. Cannot be overridden by UI state."""
     if is_public_demo():
         return False, "Live Claude API execution is disabled in public demonstration mode."
-    if DISABLE_LIVE or os.getenv("AGENT_DISABLE_LIVE", "0") == "1":
+    if DISABLE_LIVE or _setting("AGENT_DISABLE_LIVE", "0") == "1":
         return False, "Live Claude API execution is disabled by server configuration (AGENT_DISABLE_LIVE=1)."
-    key = (os.getenv("ANTHROPIC_API_KEY") or "").strip()
+    key = _setting("ANTHROPIC_API_KEY", "").strip()
     if key.lower() in _PLACEHOLDER_KEYS:
         return False, "No valid ANTHROPIC_API_KEY is configured in the local environment."
     return True, "Live Claude API execution is enabled."
