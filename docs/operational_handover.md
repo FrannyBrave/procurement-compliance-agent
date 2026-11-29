@@ -16,7 +16,7 @@ ProcureAI combines a hand-written Claude agent loop (`agent/`) with deterministi
 | Contract Extraction | `agent/extract_terms.py` | Offline structured-output parser (`C*.md` → `terms.json`) + 108-field accuracy eval | Offline maintenance CLI |
 | Ingestion & Pre-Check | `services/ingestion.py` | CSV schema/FK validation, templates, read-only snapshot builder, offline deterministic pre-check | Writes isolated `0o444` snapshots under `state/` |
 | Operational Storage | `services/storage.py` | Persistent runs, immutable `findings`, append-only `review_decisions`, sanitized `operational_events` | `state/procureai_ops.db` (local) or `state/sessions/<id>/ops.db` (public demo) |
-| Metrics & Exposure | `services/metrics.py` | Execution-mode-separated telemetry and gross vs. conservative deduplicated exposure | Reads `OpsStore` + read-only `invoices.po_id` |
+| Metrics & Exposure | `services/metrics.py` | Execution-mode-separated telemetry and gross vs. conservative overlap-adjusted exposure estimate | Reads `OpsStore` + read-only `invoices.po_id` |
 | Reporting & Security | `services/reports.py`, `services/security.py` | Executive Markdown reports, formula-safe CSVs, secret redaction, path/ID validation | App layer only |
 | User & MCP Surfaces | `app.py`, `mcp_server.py` | 8-workflow Streamlit UI; local stdio MCP server for read-only tool access | UI calls `services/` + `agent/`; MCP is strictly read-only |
 
@@ -38,13 +38,15 @@ All tunable settings live centrally in [agent/config.py](../agent/config.py) and
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROCUREAI_PUBLIC_DEMO` | `0` | Set to `1` for public hosted demos: disables live API calls server-side and isolates each visitor into session-scoped temporary storage. |
-| `AGENT_DISABLE_LIVE` | `0` | Secondary server-side kill switch disabling live Claude execution. |
+| `PROCUREAI_PUBLIC_DEMO` | unset (off) | Set to `1` for public hosted demos: disables live API calls server-side and isolates each visitor into session-scoped temporary storage. |
+| `AGENT_DISABLE_LIVE` | unset (off) | Secondary server-side kill switch disabling live Claude execution. |
+
+**Safety-flag semantics (both flags above):** read from environment variables *and* Streamlit secrets. `1`, `true`, `yes`, `on` (any case, surrounding spaces ignored; TOML `true`; integer `1`) enable the flag. `0`, `false`, `no`, `off`, empty, or unset leave it off. **Any other value is treated as enabled (fail-safe).** If either source enables the flag, it is enabled—a permissive value elsewhere cannot override it. Private local live mode requires both flags off and a valid `ANTHROPIC_API_KEY`.
 | `ANTHROPIC_API_KEY` | *(unset)* | Required **only** in private local/internal live mode; must NEVER be set in public hosted secrets or committed to Git. |
 | `AGENT_MODEL` / `AGENT_EFFORT` | `claude-opus-5-5` / `medium` | Active Claude model and adaptive thinking effort. |
 | `AGENT_MAX_TOOL_CALLS` / `AGENT_MAX_COST_USD` | `60` / `3.00` | Per-run tool-call limit (strict) and cost threshold (post-turn / pre-tool-call; in-flight + wrap-up turns may slightly exceed). |
 | `AGENT_MAX_API_RETRIES` / `AGENT_API_TIMEOUT_S` | `2` / `90.0` | Bounded retry cap for transient errors (`429`/`5xx`/timeout/network) with SDK `max_retries=0`. |
-| `PROCUREAI_MAX_UPLOAD_BYTES` / `ROWS` | `5 MB` / `10,000` | Upload safety bounds enforced in `services/ingestion.py`. |
+| `PROCUREAI_MAX_UPLOAD_BYTES` / `ROWS` | `5 MB` / `10,000` | Upload safety bounds enforced in `services/ingestion.py`; `.streamlit/config.toml` sets `server.maxUploadSize = 5` (MB) so oversize files are refused before they are read. Change both together. |
 
 ---
 

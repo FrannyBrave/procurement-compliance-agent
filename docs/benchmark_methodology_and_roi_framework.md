@@ -8,9 +8,11 @@
 
 ## 1. Fresh Live AI Evaluation Results (`2026-11-28`)
 
-Executed live against the Claude API (`claude-opus-5-5`, effort `medium`) on the unseen 63-row synthetic benchmark dataset (`30` POs, `31` invoices, `2` credits, `6` compliance policies as of `2026-09-30`), compiled into an isolated read-only SQLite snapshot (`ds-20261128-174748-c40fd7`). The AI agent had zero access to the independently established benchmark ground truth (`data/answers/benchmark_v1_truth.csv`).
+Executed live against the Claude API (`claude-opus-5-5`, effort `medium`) on the author-constructed 63-row synthetic benchmark dataset (built by the project author around the same six policies; the agent never had access to its answer key) (`30` POs, `31` invoices, `2` credits, `6` compliance policies as of `2026-09-30`), compiled into an isolated read-only SQLite snapshot (`ds-20261128-174748-c40fd7`). The AI agent had zero access to the independently established benchmark ground truth (`data/answers/benchmark_v1_truth.csv`).
 
 Source artifact: [results/fresh_benchmark_eval_20261128.json](../results/fresh_benchmark_eval_20261128.json)
+
+**Offline reproduction:** `python evals/run_eval.py --reproduce` rebuilds this snapshot from the committed CSVs in [benchmarks/manual_review/](../benchmarks/manual_review/), re-verifies every saved finding from data, and rescores it against `data/answers/benchmark_v1_truth.csv` (no API calls). Result: 10/10 detected, 10/10 verified, 10/10 exact amounts, `$23,936.00`—identical to the recorded score.
 
 ### 1.1 Controlled Live Audit (`audit-20261128-174748-c75f`)
 
@@ -25,7 +27,7 @@ Source artifact: [results/fresh_benchmark_eval_20261128.json](../results/fresh_b
 | Findings Detected / Verified | `10` detected · `10` deterministically verified (`0` claimed-amount discrepancies) |
 | True Positives / False Positives / False Negatives | `10` TP · `0` FP · `0` FN |
 | **Precision / Recall / F1** | **`100.0%` / `100.0%` / `1.0000`** |
-| Verified Simulated Exposure (Gross = Deduplicated) | **`$23,936.00`** (`0` transaction overlaps; matches planted `$23,936.00`) |
+| Verified Simulated Exposure (Gross = Overlap-Adjusted) | **`$23,936.00`** (`0` transaction overlaps; matches planted `$23,936.00`) |
 | Human Escalation Rate | **`0.0%`** (`0 / 10` escalated; all 10 verified with confidence `0.85`–`0.95`) |
 
 **Per-Policy Breakdown (Fresh Live Audit):**
@@ -71,7 +73,7 @@ Source artifact: [results/fresh_benchmark_eval_20261128.json](../results/fresh_b
 ## 3. Evidence-Based Business Impact & Scenario-Based Illustrative ROI Model
 
 ### 3.1 Measured Technical & Operational Evidence
-- **Deterministic reliability:** 100% precision and recall on both the historical 457-row baseline and the unseen 63-row live benchmark, with zero unverified dollar discrepancies reaching the buyer.
+- **Deterministic reliability:** 100% precision and recall on both the historical 457-row baseline and the author-constructed 63-row live benchmark, with zero unverified dollar discrepancies reaching the buyer.
 - **Low marginal AI cost:** `$0.24` per 63-row audit and `$0.44` mean per 457-row audit—well under `$1.00` per compliance sweep.
 - **Governance & auditability:** Immutable original findings paired with an append-only human review decision ledger (`reviewer_id`, UTC timestamp, notes), formula-safe CSV export, executive Markdown reports, and execution-mode-separated operational monitoring.
 - **Validated usability:** 65/65 offline automated tests, 17/17 developer UAT scenarios, and 7/7 portfolio-owner UAT workflows passing with 0 known dependency vulnerabilities (`pip-audit`).

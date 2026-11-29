@@ -25,7 +25,7 @@
 
 | Sidebar View | Primary Users | What You Can Do |
 |---|---|---|
-| **1. Overview Dashboard** | Procurement Director, Finance Controller | View current compliance exposure (gross vs. deduplicated), pending human reviews, policy/supplier exposure charts, and recent runs. |
+| **1. Overview Dashboard** | Procurement Director, Finance Controller | View current compliance exposure (gross vs. overlap-adjusted estimate), pending human reviews, policy/supplier exposure charts, and recent runs. |
 | **2. Data Ingestion** | Compliance Analyst, AP Analyst | Download blank CSV templates, load the built-in synthetic sample batch, or upload validated `purchase_orders.csv`, `invoices.csv`, and optional `credits.csv` into an isolated read-only snapshot. |
 | **3. Compliance Audit** | Compliance Analyst, Internal Auditor | Configure a safe policy/supplier/date scope, run an **Offline Pre-Check** (always available, \$0 cost) or **Live Claude Audit** (private live mode only), inspect briefs/traces, and download reports. |
 | **4. Ask (Spend Q&A)** | Category Manager, Analyst | Replay a saved Q&A session in demo mode, or ask ad-hoc spend/contract questions backed by SQL queries and record IDs in private live mode. |
@@ -55,7 +55,7 @@
   - *Blue:* **Historical AI Demo Replay** (saved baseline run; not new API spend).
   - *Green:* **Offline Deterministic Policy Pre-Check** (rule-based check; no LLM call; `$0.00`).
   - *Amber:* **Live Claude AI Execution** (fresh Claude run in private live mode).
-- **Verified Exposure vs. Recovered Cash:** Dollar figures represent **deterministically verified compliance exposure (dollars at risk)**—not guaranteed cash recovery. When multiple findings share the same PO/invoice, ProcureAI reports both **Gross Verified Exposure** and a **conservative deduplicated estimate** to avoid double-counting.
+- **Verified Exposure vs. Recovered Cash:** Dollar figures represent **deterministically verified compliance exposure (dollars at risk)**—not guaranteed cash recovery. When findings overlap on the same PO/invoice/rebate records (directly or through shared records), ProcureAI reports both **Gross Verified Exposure** and a **conservative overlap-adjusted estimate**; the true figure lies between the two.
 - **Human Review & Escalation SOP:**
   1. Any finding with `verification.status != "verified"` or `confidence < 0.80` automatically enters **Human Review Queue** as `pending`.
   2. Open **Human Review Queue**, select the target run, enter your name/initials (self-declared audit label; no SSO), inspect the immutable AI/verifier evidence, and record `approved` or `rejected` with supporting notes.

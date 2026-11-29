@@ -3,7 +3,7 @@
 **An end-to-end AI procurement compliance platform combining Claude reasoning with deterministic financial verification, validated CSV ingestion, immutable audit records, human-in-the-loop review, and operational observability.**
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Streamlit_Community_Cloud-1B4F72?style=for-the-badge)](https://procureai-compliance-demo.streamlit.app/)
-[![Tests](https://img.shields.io/badge/Offline_Tests-66_Passing-1E5631?style=for-the-badge)](tests/)
+[![Tests](https://img.shields.io/badge/Offline_Tests-124_Passing-1E5631?style=for-the-badge)](tests/)
 [![Dependencies](https://img.shields.io/badge/pip--audit-0_Known_CVEs-1E5631?style=for-the-badge)](docs/dependency_security_assessment.md)
 
 > **Live Public Demonstration:** **[https://procureai-compliance-demo.streamlit.app/](https://procureai-compliance-demo.streamlit.app/)**  
@@ -18,8 +18,8 @@
 | Area | Verified Evidence |
 |---|---|
 | **Historical AI Audit Eval** *(457-row baseline, 3 runs)* | **100% precision, 100% recall, 1.00 F1** (`26/26` planted issues, `$74,037.25` verified simulated exposure, `0` false positives), mean **\$0.44** and **117.3s** per audit · **10/10** Q&A · **100%** contract extraction (`108/108` fields) |
-| **Fresh Live AI Audit Eval** *(63-row unseen dataset, 1 run)* | **100% precision, 100% recall, 1.00 F1** (`10/10` planted issues, `$23,936.00` verified simulated exposure, `0` false positives / `0` false negatives), **64.0s**, **\$0.2384**, `22` tool calls |
-| **Automated & User Testing** | **66/66** offline automated tests passing · **17/17** developer UAT scenarios passing · **7/7** portfolio-owner UAT workflows passing · **8/8** hosted application workflows verified |
+| **Fresh Live AI Audit Eval** *(63-row author-constructed synthetic dataset, answer key withheld from the agent, 1 run)* | **100% precision, 100% recall, 1.00 F1** (`10/10` planted issues, `$23,936.00` verified simulated exposure, `0` false positives / `0` false negatives), **64.0s**, **\$0.2384**, `22` tool calls |
+| **Automated & User Testing** | **124/124** offline automated tests passing · **17/17** developer UAT scenarios passing · **7/7** portfolio-owner UAT workflows passing · **8/8** hosted application workflows verified |
 | **Security & Dependency Hygiene** | **4-layer** read-only agent DB boundary · server-side live API blocking · public visitor session isolation · adversarial prompt-injection containment tests · **0 known CVEs** across `78` scanned packages (`pip-audit`) |
 
 ---
@@ -112,7 +112,7 @@ flowchart TB
     subgraph SVC["Application Services Layer (services/)"]
         ING[ingestion.py<br/>CSV Validation, Templates<br/>Snapshots & Pre-Checks]
         STO[storage.py<br/>Ops SQLite Store<br/>Session Isolation]
-        MET[metrics.py<br/>Mode-Separated Telemetry<br/>Exposure Deduplication]
+        MET[metrics.py<br/>Mode-Separated Telemetry<br/>Exposure Overlap Estimate]
         RPT[reports.py & security.py<br/>MD/CSV Reports, Sanitization<br/>Log Redaction & Live Gate]
     end
 
@@ -171,10 +171,11 @@ ProcureAI separates **investigative reasoning** from **financial calculation**:
 ## Operational Monitoring, Security & Reliability
 
 - **Operational Observability (`services/metrics.py`):** Tracks actual execution records across three strictly separated modes (`live`, `deterministic_precheck`, `historical_demo`). Paid live API cost never includes historical replay spend; heterogeneous modes are never blended into misleading duration/cost averages; precision/recall never appear as live operational metrics where ground truth is absent.
-- **Financial Exposure Integrity (`analyze_exposure`):** Preserves every individual finding's verified amount while computing both **Gross Verified Exposure** and a **conservative maximum-per-overlapping-transaction estimate** whenever multiple verified findings share a PO or parent `po_id`. Detected exposure is always distinguished from realized cash recovery.
+- **Financial Exposure Integrity (`analyze_exposure`):** Preserves every individual finding's verified amount and reports **Gross Verified Exposure** alongside a **conservative overlap-adjusted estimate**. Findings that share any PO, parent `po_id` (for invoices), or rebate key—directly or through a chain of shared records, including supersets and partial overlaps—form one overlap group counted at its largest single finding. This is labelled an *estimate*, not exact deduplication: it can understate exposure when findings in a group carry independent impacts (the true figure lies between the estimate and gross). Detected exposure is always distinguished from realized cash recovery.
 - **Security & Reliability Controls:**
   - **4-layer agent DB guard (`agent/db.py`):** Blocks symlinks, `procureai_ops.db`/`ops.db`, `data/answers/`, non-`procurement.db` filenames, and cross-session snapshots outside `authorized_db_dir`, plus `mode=ro`, `PRAGMA query_only = ON`, `guard_sql()`, 5s timeout, and 200-row cap.
-  - **Server-side live API guard:** `agent/config.py` (reading env vars and `st.secrets`) and `agent/loop.py` raise `PermissionError` when `PROCUREAI_PUBLIC_DEMO=1`, `AGENT_DISABLE_LIVE=1`, or no valid API key is set—UI state cannot override it.
+  - **Server-side live API guard (fail-safe):** `agent/config.py` reads `PROCUREAI_PUBLIC_DEMO` and `AGENT_DISABLE_LIVE` from env vars **and** `st.secrets`; `1/true/yes/on` (any case, TOML booleans included) enable them, `0/false/no/off`/unset leave them off, and any unrecognized value is treated as **enabled**. A restrictive value in either source cannot be overridden by a permissive value in the other. `agent/loop.py` raises `PermissionError` before any client is created when either flag is on or no valid API key is set—UI state cannot override it.
+  - **Programmatic finding scope & attribution:** `record_finding` enforces the selected policies, suppliers, and date range against authoritative record data (PO date for PO policies, invoice date for invoice policies, quarter overlap for rebates), and the verifier marks a finding `not_supported` when its `supplier_id` is unknown or does not match the cited records. Read-only SQL queries themselves are not scope-filtered; only recorded findings are.
   - **Bounded retries & budgets:** Retries only transient `429`/`5xx`/timeout/network errors up to `MAX_API_RETRIES = 2` (with SDK `max_retries = 0` so retries never multiply), skips retries on `401`/`403` or budget exhaustion, and preserves partial verified findings on failure or interruption.
   - **Export & log hygiene:** Secret redaction in logs/errors, CSV formula neutralization (`=`, `+`, `-`, `@`), HTML/pipe escaping in Markdown reports, and untrusted-text prompt-injection advisories.
 
@@ -185,19 +186,26 @@ ProcureAI separates **investigative reasoning** from **financial calculation**:
 > *Note: Datasets differ in size (`457` vs. `63` records), so execution durations are **not** compared as a speed improvement. High accuracy on synthetic datasets establishes a regression baseline, not a guarantee of universal accuracy on noisier enterprise ERP data. Evaluation answer keys committed under `data/answers/` are visible to anyone browsing this public repository and are strictly isolated from agent execution at runtime.*
 
 ### 1. Historical AI Baseline (`results/eval_20261121_120857.json`, `results/extraction_eval.json`)
+- *Evidence types:* the 3-run figures below are **saved score summaries** (raw findings of those runs were not retained). The separately saved demo audit (`results/demo_audit.json`, a 4th run with the same model/effort) is **independently reproducible offline**: re-verified from data and rescored at 26/26, `$74,037.25`.
 - **Full Audit (3 independent runs, 457-record baseline DB, `claude-opus-5-5`, effort `medium`):** **100% precision, 100% recall, 1.00 F1** in every run (`26/26` planted issues, `$74,037.25` verified simulated exposure, `0` false positives, `0` claimed-amount errors). Mean **\$0.44** (`$0.42–$0.47`), mean **117.3s** (`114.1–119.0s`), mean **47** tool calls (`44–49`).
 - **Q&A Benchmark:** **10/10** exact-answer accuracy (mean `$0.074`, `18.4s`).
 - **Contract Term Extraction:** **100%** accuracy across **108** evaluated fields (`$0.18` total for all 10 contracts).
 
 ### 2. Fresh Live AI Evaluation (`results/fresh_benchmark_eval_20261128.json`)
-- **Controlled Live Audit (`audit-20261128-174748-c75f`, unseen 63-record synthetic benchmark snapshot, `claude-opus-5-5`, effort `medium`):** **100% precision, 100% recall, 1.00 F1** (`10/10` planted issues across all 6 policies, `$23,936.00` verified simulated exposure, `0` false positives, `0` false negatives, `0` claimed-amount errors, `0%` escalation rate), **64.0s**, **\$0.2384**, **22** tool calls, `6` turns (`14` input / `45,408` cache-read / `6,680` output tokens). Avoided both compliant traps and independently noted a PO-date vs. invoice-date rebate edge case (`PO-70020`).
+- **Controlled Live Audit (`audit-20261128-174748-c75f`, author-constructed 63-record synthetic benchmark whose answer key was never exposed to the agent, `claude-opus-5-5`, effort `medium`):** **100% precision, 100% recall, 1.00 F1** (`10/10` planted issues across all 6 policies, `$23,936.00` verified simulated exposure, `0` false positives, `0` false negatives, `0` claimed-amount errors, `0%` escalation rate), **64.0s**, **\$0.2384**, **22** tool calls, `6` turns (`14` input / `45,408` cache-read / `6,680` output tokens). Avoided both compliant traps and independently noted a PO-date vs. invoice-date rebate edge case (`PO-70020`).
 - **Constrained Live Ask Sanity Check (`ask-20261128-174852-e24e`, `max_tool_calls=20`):** Correctly identified the top-exposure supplier (`Brightway Facility Services`, `$11,900`, `PO-70022` & `PO-70028`) and exercised the budget wrap-up guardrail live—ending with **`status = budget_exhausted`** (`46.5s`, `$0.2188`, `20` tool calls, `7` verified findings preserved, explicitly disclosing 3 unrecorded items). Combined Phase 4B live spend: **\$0.4572**.
+
+### 3. Offline Reproduction (No API Calls)
+```bash
+python evals/run_eval.py --reproduce
+```
+Re-verifies every saved finding from data (ignoring saved verification results) and rescores it: the historical demo against `data/procurement.db`, and the fresh benchmark against a snapshot rebuilt from the committed CSVs in [benchmarks/manual_review/](benchmarks/manual_review/) via the normal ingestion path—no ignored local files required. It reports detection, *verified* detection (only `verified` findings count), and financial accuracy separately. Current result: historical demo 26/26 detected, 26/26 verified, 26/26 exact amounts (`$74,037.25`); fresh benchmark 10/10, 10/10, 10/10 (`$23,936.00`)—identical to the recorded figures.
 
 ---
 
 ## Testing, UAT & Business Impact Assessment
 
-- **Offline Automated Regression Suite (`pytest`):** **66/66 passed** (`0` failed, `0` skipped, `0` errored, zero live API calls)—covering 32 original baseline tests plus 34 tests for CSV validation, snapshot isolation, deterministic pre-checks, immutable findings, append-only reviews, exposure deduplication, execution-mode separation, API retry/failure mocks, adversarial prompt-injection containment, symlink/cross-session blocking, and Streamlit secrets enforcement.
+- **Offline Automated Regression Suite (`pytest`):** **124/124 passed** (`0` failed, `0` skipped, `0` errored, zero live API calls)—covering 32 original baseline tests, 34 enterprise-phase tests (CSV validation, snapshot isolation, deterministic pre-checks, immutable findings, append-only reviews, exposure overlap handling, execution-mode separation, API retry/failure mocks, adversarial prompt-injection containment, symlink/cross-session blocking, Streamlit secrets enforcement), and 58 final-review remediation tests (fail-safe flag parsing, overlap groups, supplier/date scope, per-run Ask findings, draft cost tracking, upload limit, offline benchmark reproduction).
 - **User Acceptance Testing:** **17/17** developer-executed UAT scenarios passed ([docs/uat_plan_and_developer_results.md](docs/uat_plan_and_developer_results.md)) · **7/7** portfolio-owner UAT workflows passed ([docs/owner_uat_walkthrough.md](docs/owner_uat_walkthrough.md)) · **8/8** hosted Streamlit Community Cloud workflows verified (including cross-session isolation). *(No external enterprise customer UAT occurred.)*
 - **Dependency Vulnerability Scan:** `pip-audit 2.10.1` scanned all **78** installed direct and transitive packages on `2026-11-28` with **0 known vulnerabilities reported** ([docs/dependency_security_assessment.md](docs/dependency_security_assessment.md)).
 - **Business Impact & Illustrative ROI:** Because the optional manual review benchmark ([benchmarks/manual_review/](benchmarks/manual_review/)) was prepared as a reusable artifact but not executed, [docs/benchmark_methodology_and_roi_framework.md](docs/benchmark_methodology_and_roi_framework.md) pairs **measured technical metrics** (`100%` P/R/F1, `$0.24–$0.44`/audit) with an **illustrative scenario-based ROI model** built on explicitly hypothetical manual review durations (`30`–`240` min) and post-AI human review time—never claiming measured labor savings, realized cash recovery, or actual enterprise ROI.
@@ -235,8 +243,8 @@ pip install -r requirements.txt
   ```
 - **CLI & Offline Tests:**
   ```bash
-  pytest -q                                                # 66 offline tests, zero API calls
-  python evals/run_eval.py --score results/demo_audit.json # offline eval scoring
+  pytest -q                                                # 124 offline tests, zero API calls
+  python evals/run_eval.py --reproduce                     # offline re-verification + rescoring of both benchmarks
   python -m agent.loop ask "Which supplier overcharged us the most?"
   python -m agent.loop audit
   ```
@@ -263,7 +271,12 @@ Expose the 6 read-only procurement and verification tools (`describe_schema`, `r
 - **No SSO / RBAC:** Reviewer identifiers are self-declared audit trail strings (explicitly labeled as non-authenticated).
 - **Ephemeral cloud storage & local-only MCP:** Streamlit Community Cloud resets temporary session SQLite files on container sleep/redeploy (auto-re-seeds demo runs); `mcp_server.py` runs via local stdio only.
 - **Post-turn cost threshold:** `max_cost_usd` is evaluated after each turn / before tool calls, so an in-flight streaming turn plus the final `tool_choice={"type": "none"}` wrap-up turn can slightly exceed the configured threshold.
-- **Prompt-injection boundary:** Programmatic guards contain tool, SQL, scope, and verified-amount attacks, but adversarial free-text could still degrade an LLM's narrative summary prose.
+- **Prompt-injection boundary:** Programmatic guards contain write/admin SQL, answer-key and cross-session access, out-of-scope finding recording (policy, supplier, date), supplier misattribution, and inflated amounts, but adversarial free-text could still degrade an LLM's narrative summary prose, and read-only queries are not scope-filtered.
+- **Exposure overlap estimate:** The overlap-adjusted figure counts each group of overlapping findings at its largest finding; it is a conservative estimate, not exact economic deduplication.
+- **Duplicate-invoice rule:** Two or more invoices for the same PO, supplier, and amount are flagged; legitimate split shipments of identical value would also be flagged and need human review.
+- **Application-enforced immutability:** Findings are written once and no code path updates them, but this is not enforced by database triggers.
+- **Evaluation scale:** One fresh live benchmark run on an author-constructed dataset; the three historical runs survive as score summaries only.
+- **Upload limits:** 5 MB per file (Streamlit `server.maxUploadSize` and application validation) and 10,000 rows.
 
 ---
 

@@ -34,12 +34,14 @@
      PROCUREAI_PUBLIC_DEMO = "1"
      AGENT_DISABLE_LIVE = "1"
      ```
+   - **Flag semantics:** `"1"`, `"true"`, `true` (TOML boolean), `"yes"`, `"on"` all enable a flag; `"0"`, `"false"`, `"no"`, `"off"` or omitting it disable it; any unrecognized value is treated as **enabled** (fail-safe). A restrictive value in Secrets cannot be overridden by an environment variable, or vice versa.
 5. Click **Deploy** and wait 1–3 minutes for dependencies to install and the app to boot.
 
 ---
 
 ## 4. Cloud Storage & Platform Limitations (Explicitly Documented)
 
+- **Upload limit:** `.streamlit/config.toml` sets `server.maxUploadSize = 5` (MB), matching the 5 MB application-level check in `services/ingestion.py` (which still validates every file).
 - **Ephemeral filesystem:** Streamlit Community Cloud containers reset local disk storage on app sleep, idle eviction, or redeployment. Session-isolated SQLite stores (`state/sessions/<id>/ops.db`) persist for the duration of an active container session and automatically re-seed historical demo runs from `results/demo_*.json` after any restart. Users should download `.md`/`.csv` reports before closing a public session.
 - **MCP server (`mcp_server.py`):** Uses local `stdio` transport for Claude Desktop / Claude Code and is not exposed as an HTTP endpoint on Streamlit Community Cloud.
 - **No public live Claude API calls:** Live AI execution is intentionally disabled server-side in public deployments; private live mode runs locally with a user-supplied `.env`.
