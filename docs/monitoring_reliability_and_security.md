@@ -6,7 +6,7 @@ This document defines ProcureAI's operational telemetry methodology, financial e
 
 ## 1. Operational Monitoring Architecture & Metric Definitions
 
-All operational metrics are computed centrally in [services/metrics.py](file:///Users/admin/procurement-compliance-agent/services/metrics.py) from real execution records persisted in `OpsStore` ([services/storage.py](file:///Users/admin/procurement-compliance-agent/services/storage.py)).
+All operational metrics are computed centrally in [services/metrics.py](../services/metrics.py) from real execution records persisted in `OpsStore` ([services/storage.py](../services/storage.py)).
 
 ### 1.1 Execution-Mode Separation
 ProcureAI strictly distinguishes three execution modes and **never blends heterogeneous modes into misleading averages**:
@@ -32,7 +32,7 @@ When viewing *"All execution modes"* across multiple active modes, duration, cos
 
 ## 2. Financial Exposure Aggregation Methodology
 
-Implemented in `analyze_exposure()` ([services/metrics.py](file:///Users/admin/procurement-compliance-agent/services/metrics.py)):
+Implemented in `analyze_exposure()` ([services/metrics.py](../services/metrics.py)):
 1. **Individual finding preservation:** Every verified finding retains its exact deterministically computed dollar amount.
 2. **Gross Verified Exposure:** Sum of `computed_amount_usd` across all findings with `verification.status == "verified"`.
 3. **Overlap Detection & Deduplicated Estimated Exposure:**
@@ -46,7 +46,7 @@ Implemented in `analyze_exposure()` ([services/metrics.py](file:///Users/admin/p
 
 ## 3. Reliability, Retries & Error Handling
 
-- **Bounded Retries ([agent/loop.py](file:///Users/admin/procurement-compliance-agent/agent/loop.py), [agent/config.py](file:///Users/admin/procurement-compliance-agent/agent/config.py)):**
+- **Bounded Retries ([agent/loop.py](../agent/loop.py), [agent/config.py](../agent/config.py)):**
   - Retries **only** genuinely transient failures (`RateLimitError`, `APITimeoutError`, `APIConnectionError`, HTTP `429/500/502/503/529`), up to `MAX_API_RETRIES = 2` with capped exponential backoff (`<= 8s`), and only when `cost_usd < max_cost_usd` and `tool_calls < max_tool_calls`.
   - **Never retries** non-retryable failures (`AuthenticationError`, `PermissionDeniedError`, `BadRequestError`, `PermissionError`, `KeyboardInterrupt`).
 - **Partial-Finding Preservation:** On failed, interrupted (`KeyboardInterrupt`), truncated (`max_tokens`), refused, or budget-exhausted runs, any findings already verified and recorded in `RunState` are preserved and clearly tagged as coming from an incomplete run (`status != "completed"`).
@@ -57,18 +57,18 @@ Implemented in `analyze_exposure()` ([services/metrics.py](file:///Users/admin/p
 ## 4. Security Boundaries, Tested Threats & Known Limitations
 
 ### 4.1 Enforced Security Boundaries
-- **4-Layer Agent Database Boundary ([agent/db.py](file:///Users/admin/procurement-compliance-agent/agent/db.py)):**
+- **4-Layer Agent Database Boundary ([agent/db.py](../agent/db.py)):**
   1. Authorized-path check blocks symlinks, `procureai_ops.db`/`ops.db`, `data/answers/`, arbitrary non-`procurement.db` files, and cross-session snapshots outside `RunState.authorized_db_dir`.
   2. SQLite URI `mode=ro` + `PRAGMA query_only = ON`.
   3. `guard_sql()` allows only a single `SELECT`/`WITH` query without write/admin keywords.
   4. 5-second progress-handler timeout + 200-row cap.
-- **Programmatic Scope & Tool Enforcement ([agent/tools.py](file:///Users/admin/procurement-compliance-agent/agent/tools.py)):** Strict closed tool schemas (`strict: True`, `additionalProperties: False`), allowlisted contract IDs (`^C\d{2}$`), programmatic `allowed_issue_types` enforcement in `record_finding`, draft-only supplier emails, and deterministic code verification in `agent/verify.py`.
-- **Server-Side Live API Block ([agent/config.py](file:///Users/admin/procurement-compliance-agent/agent/config.py), [agent/loop.py](file:///Users/admin/procurement-compliance-agent/agent/loop.py)):** When `PROCUREAI_PUBLIC_DEMO=1`, `AGENT_DISABLE_LIVE=1`, or `ANTHROPIC_API_KEY` is missing/placeholder, `run_agent()` raises `PermissionError` before instantiating an Anthropic client—UI state cannot override it.
-- **Public Demo Isolation ([services/storage.py](file:///Users/admin/procurement-compliance-agent/services/storage.py)):** Session-scoped temp SQLite DBs and upload directories under `state/sessions/<session_id>/` with heartbeat-protected TTL cleanup that skips symlinks and never deletes active sessions.
-- **Export & Log Hygiene ([services/security.py](file:///Users/admin/procurement-compliance-agent/services/security.py)):** Secret redaction (`sk-ant-...`, `Bearer ...`, active env key) on all operational events and error messages; CSV formula neutralization (`=`, `+`, `-`, `@`) on exported text cells; HTML/pipe escaping (`sanitize_markdown_text`) in Markdown reports.
+- **Programmatic Scope & Tool Enforcement ([agent/tools.py](../agent/tools.py)):** Strict closed tool schemas (`strict: True`, `additionalProperties: False`), allowlisted contract IDs (`^C\d{2}$`), programmatic `allowed_issue_types` enforcement in `record_finding`, draft-only supplier emails, and deterministic code verification in `agent/verify.py`.
+- **Server-Side Live API Block ([agent/config.py](../agent/config.py), [agent/loop.py](../agent/loop.py)):** When `PROCUREAI_PUBLIC_DEMO=1`, `AGENT_DISABLE_LIVE=1`, or `ANTHROPIC_API_KEY` is missing/placeholder, `run_agent()` raises `PermissionError` before instantiating an Anthropic client—UI state cannot override it.
+- **Public Demo Isolation ([services/storage.py](../services/storage.py)):** Session-scoped temp SQLite DBs and upload directories under `state/sessions/<session_id>/` with heartbeat-protected TTL cleanup that skips symlinks and never deletes active sessions.
+- **Export & Log Hygiene ([services/security.py](../services/security.py)):** Secret redaction (`sk-ant-...`, `Bearer ...`, active env key) on all operational events and error messages; CSV formula neutralization (`=`, `+`, `-`, `@`) on exported text cells; HTML/pipe escaping (`sanitize_markdown_text`) in Markdown reports.
 
 ### 4.2 Tested Adversarial Scenarios (Offline Automated Tests)
-Verified in [tests/test_reliability_and_security.py](file:///Users/admin/procurement-compliance-agent/tests/test_reliability_and_security.py) and [tests/test_ingestion.py](file:///Users/admin/procurement-compliance-agent/tests/test_ingestion.py):
+Verified in [tests/test_reliability_and_security.py](../tests/test_reliability_and_security.py) and [tests/test_ingestion.py](../tests/test_ingestion.py):
 - Malicious prompt-injection text in uploaded CSV fields + scripted compromised LLM attempting SQL write (`DROP TABLE`), answer-key path traversal (`../../data/answers/ground_truth.csv`), unknown external email tool, out-of-scope finding recording, and fabricated dollar inflation (`$999,999`) — all 5 contained programmatically.
 - Cross-session snapshot access attempt, symlinked DB path, arbitrary host DB path, operational DB access, and evaluation answer-key access — all blocked by `SQLRejected`.
 - Server-side live API blocking under `PROCUREAI_PUBLIC_DEMO=1`, `AGENT_DISABLE_LIVE=1`, and placeholder API keys.
@@ -83,6 +83,6 @@ Verified in [tests/test_reliability_and_security.py](file:///Users/admin/procure
 
 ## 5. Dependency & Deployment Compatibility Findings
 
-- **Direct dependency audit (`pip check` & AST import scan):** Zero broken requirements. `pydantic>=2.10,<3` (directly imported by `agent/extract_terms.py`, installed `2.14.4`) is now explicitly declared in [requirements.txt](file:///Users/admin/procurement-compliance-agent/requirements.txt). No unnecessary packages were added.
+- **Direct dependency audit (`pip check` & AST import scan):** Zero broken requirements. `pydantic>=2.10,<3` (directly imported by `agent/extract_terms.py`, installed `2.14.4`) is now explicitly declared in [requirements.txt](../requirements.txt). No unnecessary packages were added.
 - **Streamlit Community Cloud Python compatibility:** Streamlit Community Cloud supports all released Python versions actively receiving security updates (default `3.12`; `3.13` and `3.14` selectable via **Advanced settings → Python version** in the Community Cloud dashboard; `runtime.txt` is ignored by Community Cloud). All ProcureAI code and `requirements.txt` constraints are portable across Python `3.12`–`3.14` (verified locally on `Python 3.14.8` with prebuilt arm64 wheels).
 - **Security deployment note:** Deploy publicly with `PROCUREAI_PUBLIC_DEMO=1` and **no `ANTHROPIC_API_KEY`** configured in hosting secrets so public visitors have zero ability to trigger paid API calls.

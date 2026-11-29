@@ -50,7 +50,7 @@
 
 Verified live on [https://procureai-compliance-demo.streamlit.app/](https://procureai-compliance-demo.streamlit.app/):
 - [x] Publicly accessible without login; zero Streamlit exceptions across all 8 sidebar workflows (`Overview`, `Data Ingestion`, `Compliance Audit`, `Ask`, `Human Review Queue`, `Audit History`, `Operational Monitoring`, `Evaluations`).
-- [x] Sidebar displays **Public Demo · Session-Isolated** (`public_demo_mode = True`, `storage_mode = session_isolated_temp_sqlite`), **Run Live Claude Audit** is disabled, and `Live Paid API Cost` = `\$0.00`.
-- [x] Sample batch ingestion (`8` POs / `9` invoices / `1` credit), valid custom CSV upload (`2` POs, `3` supported PO policies, `3` invoice/rebate policies gated off), invalid CSV rejection (`2` row-level errors, no snapshot created), offline deterministic pre-check (`5` findings, `\$20,438.10`, `\$0.00` cost), human review approval + immutable check + audit trail, and `.md`/`csv` report downloads all verified.
+- [x] Sidebar displays **Public Demo · Session-Isolated** (`public_demo_mode = True`, `storage_mode = session_isolated_temp_sqlite`), **Run Live Claude Audit** is disabled, and `Live Paid API Cost` = `$0.00`.
+- [x] Sample batch ingestion (`8` POs / `9` invoices / `1` credit), valid custom CSV upload (`2` POs, `3` supported PO policies, `3` invoice/rebate policies gated off), invalid CSV rejection (`2` row-level errors, no snapshot created), offline deterministic pre-check (`5` findings, `$20,438.10`, `$0.00` cost), human review approval + immutable check + audit trail, and `.md`/`csv` report downloads all verified.
 - [x] Independent second browser tab confirmed full cross-session visitor isolation (Tab 2 saw only clean baseline with `2` runs and `F-026` still `pending`).
 - [x] Default Streamlit Community Cloud Python runtime ran all dependencies cleanly without errors; redeployment with Python 3.14 was determined unnecessary.

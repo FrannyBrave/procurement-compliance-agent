@@ -1,7 +1,7 @@
 # ProcureAI — Live AI Evaluation & Evidence-Based Business Impact Assessment
 
 > **Scope & Transparency Notice:**  
-> A manual procurement benchmark dataset, reviewer instructions, and formatted Excel workbook ([benchmarks/manual_review/](file:///Users/admin/procurement-compliance-agent/benchmarks/manual_review/)) were prepared in Phase 4A and are retained as optional supporting artifacts. The personal manual review exercise was **not executed** under the revised Phase 4B scope.  
+> A manual procurement benchmark dataset, reviewer instructions, and formatted Excel workbook ([benchmarks/manual_review/](../benchmarks/manual_review/)) were prepared in Phase 4A and are retained as optional supporting artifacts. The personal manual review exercise was **not executed** under the revised Phase 4B scope.  
 > Accordingly, this assessment reports **actual measured fresh live AI evaluation results** (accuracy, runtime, cost, tokens, tool calls, reliability, and operational integration), preserves **historical baseline results separately**, and presents an **illustrative, scenario-based ROI model** built on explicitly labeled hypothetical manual durations and business assumptions—not measured human time savings or realized enterprise outcomes.
 
 ---
@@ -10,7 +10,7 @@
 
 Executed live against the Claude API (`claude-opus-5-5`, effort `medium`) on the unseen 63-row synthetic benchmark dataset (`30` POs, `31` invoices, `2` credits, `6` compliance policies as of `2026-09-30`), compiled into an isolated read-only SQLite snapshot (`ds-20261128-174748-c40fd7`). The AI agent had zero access to the independently established benchmark ground truth (`data/answers/benchmark_v1_truth.csv`).
 
-Source artifact: [results/fresh_benchmark_eval_20261128.json](file:///Users/admin/procurement-compliance-agent/results/fresh_benchmark_eval_20261128.json)
+Source artifact: [results/fresh_benchmark_eval_20261128.json](../results/fresh_benchmark_eval_20261128.json)
 
 ### 1.1 Controlled Live Audit (`audit-20261128-174748-c75f`)
 
@@ -82,15 +82,15 @@ Source artifact: [results/fresh_benchmark_eval_20261128.json](file:///Users/admi
 
 **Assumed Parameters (Adjustable):**
 - **Audit cadence ($A$):** `4` audits / month (weekly compliance sweeps; `48` audits / year)
-- **Fully loaded analyst cost ($R$):** `\$65.00 / hr`
-- **API cost per audit ($C_{\text{API}}$):** `\$0.44` *(historical 457-row audit mean; `$0.24` on the smaller 63-row batch)*
-- **Private hosting / light maintenance ($H$):** `\$50.00 / mo` (`\$600 / yr`)
+- **Fully loaded analyst cost ($R$):** `$65.00 / hr`
+- **API cost per audit ($C_{\text{API}}$):** `$0.44` *(historical 457-row audit mean; `$0.24` on the smaller 63-row batch)*
+- **Private hosting / light maintenance ($H$):** `$50.00 / mo` (`$600 / yr`)
 
 | Scenario *(Hypothetical)* | Hypothetical Manual Audit Time ($T_{\text{manual}}$) | Hypothetical Total AI-Assisted Time ($T_{\text{AI+human}}$ = AI ~2m + Human Review) | Hypothetical Time Saved / Audit | Projected Annual Labor Value Saved ($48 \times \Delta T \times \$65$) | Projected Annual Operating Cost ($48 \times \$0.44 + \$600$) | Illustrative Net Annual Operational Savings |
 |---|---:|---:|---:|---:|---:|---:|
-| **Conservative** (small batch, 63 rows) | `30 min` (`0.50 hr`) | `10 min` (`0.17 hr`, incl. ~9m human review) | `20 min` | `\$1,040` | `\$621` | `\$419 / yr` |
-| **Moderate** (mid-size batch, ~450 rows) | `120 min` (`2.00 hr`) | `20 min` (`0.33 hr`, incl. ~18m human review) | `100 min` | `\$5,200` | `\$621` | `\$4,579 / yr` |
-| **Higher-Volume** (multi-plant monthly sweep) | `240 min` (`4.00 hr`) | `30 min` (`0.50 hr`, incl. ~28m human review) | `210 min` | `\$10,920` | `\$621` | `\$10,299 / yr` |
+| **Conservative** (small batch, 63 rows) | `30 min` (`0.50 hr`) | `10 min` (`0.17 hr`, incl. ~9m human review) | `20 min` | `$1,040` | `$621` | `$419 / yr` |
+| **Moderate** (mid-size batch, ~450 rows) | `120 min` (`2.00 hr`) | `20 min` (`0.33 hr`, incl. ~18m human review) | `100 min` | `$5,200` | `$621` | `$4,579 / yr` |
+| **Higher-Volume** (multi-plant monthly sweep) | `240 min` (`4.00 hr`) | `30 min` (`0.50 hr`, incl. ~28m human review) | `210 min` | `$10,920` | `$621` | `$10,299 / yr` |
 
 ### 3.3 Strict Separation of Simulated Compliance Exposure
 - Baseline (`$74,037.25`) and fresh benchmark (`$23,936.00`) dollar totals represent **simulated compliance exposure detected**, **not** realized cash recovery or guaranteed financial savings.

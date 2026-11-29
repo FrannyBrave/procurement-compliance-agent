@@ -34,7 +34,7 @@ ProcureAI combines a hand-written Claude agent loop (`agent/`) with deterministi
 
 ## 3. Configuration & Operating Modes
 
-All tunable settings live centrally in [agent/config.py](file:///Users/admin/procurement-compliance-agent/agent/config.py) and are configurable via environment variables (or Streamlit Community Cloud Secrets):
+All tunable settings live centrally in [agent/config.py](../agent/config.py) and are configurable via environment variables (or Streamlit Community Cloud Secrets):
 
 | Variable | Default | Purpose |
 |---|---|---|

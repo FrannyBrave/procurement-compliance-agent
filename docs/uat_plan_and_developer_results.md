@@ -46,5 +46,5 @@
 
 | Defect ID | Severity | Description | Remediation & Retest |
 |---|---|---|---|
-| **DEF-001** | Minor (Cosmetic) | Operational event log message wrote `"1 validation errors"` (plural) when an invalid upload had exactly 1 error. | Fixed singular/plural formatting (`"error"` vs. `"errors"`) in [app.py](file:///Users/admin/procurement-compliance-agent/app.py); verified with full offline pytest regression suite (65/65 passing). |
+| **DEF-001** | Minor (Cosmetic) | Operational event log message wrote `"1 validation errors"` (plural) when an invalid upload had exactly 1 error. | Fixed singular/plural formatting (`"error"` vs. `"errors"`) in [app.py](../app.py); verified with full offline pytest regression suite (65/65 passing). |
 | **DEF-002** | Low (Responsive) | Wide 10-column findings preview table in `Audit History` requires horizontal scrolling inside the table container at 1280×900 when the sidebar is expanded. | Accepted as standard wide-table behavior in Streamlit's interactive dataframe viewer; all columns remain accessible via scroll or CSV export. |
