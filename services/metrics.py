@@ -4,8 +4,8 @@ Design principles:
 - Strictly separates execution modes (`live`, `deterministic_precheck`, `historical_demo`) so
   zero-cost offline pre-checks and saved historical replays never distort live AI averages or
   paid API spend totals.
-- Distinguishes gross findings-based verified exposure from conservatively deduplicated exposure
-  when multiple findings reference the same underlying purchase order or invoice transaction.
+- Distinguishes gross findings-based verified exposure from a conservative overlap-adjusted estimate
+  when findings reference overlapping purchase order, invoice, or rebate transactions.
 - Never reports live precision, recall, or F1 scores without ground-truth labels.
 - Returns None (explicitly unavailable) rather than inventing values when denominators are zero.
 """
@@ -53,10 +53,10 @@ METRIC_DEFINITIONS: list[dict] = [
         "limitations": "Reflects latest state per finding across recorded runs in the selected mode.",
     },
     {
-        "metric": "Gross vs. Deduplicated Verified Exposure",
-        "formula": "Gross = SUM(verified_amount_usd); Deduplicated caps overlapping findings sharing a PO/invoice transaction key to max(verified_amount_usd)",
+        "metric": "Gross vs. Conservative Overlap-Adjusted Exposure",
+        "formula": "Gross = SUM(verified_amount_usd); findings sharing any PO/invoice/rebate key (directly or transitively) form a group counted at max(verified_amount_usd)",
         "source": "findings (status = 'verified') + read-only invoices.po_id mapping",
-        "limitations": "Detected exposure is NOT recovered cash. Quarterly rebate interactions with PO overcharges are noted separately rather than silently adjusted.",
+        "limitations": "The overlap-adjusted figure is a conservative estimate, not exact deduplication (it may understate independent impacts within a group). Detected exposure is NOT recovered cash. Quarterly rebate interactions with PO overcharges are noted separately rather than silently adjusted.",
     },
     {
         "metric": "Precision, Recall, F1",
@@ -76,16 +76,42 @@ def po_lookup_for_dataset(db_path: Path | None = None, authorized_dir: Path | No
         return {}
 
 
-def analyze_exposure(findings: list[dict], po_for_invoice: dict[str, str] | None = None) -> dict:
-    """Compute gross and conservatively deduplicated verified compliance exposure.
+def _transaction_keys(f: dict, po_map: dict[str, str]) -> set[str]:
+    """Underlying transaction keys a finding touches.
 
-    - Preserves every individual finding's verified dollar amount.
-    - Maps each verified finding to its underlying transaction key (PO ID for PO-level findings and
-      for invoice findings when `po_for_invoice` maps `INV-* -> PO-*`; otherwise invoice ID or rebate key).
-    - When 2+ verified findings share an underlying transaction key, the conservative deduplicated
-      exposure takes `max(verified_amount)` across that overlapping group rather than double-counting.
-    - Flags potential contract-level interactions when `missed_rebate` co-occurs with
-      `price_above_contract` on the same contract.
+    PO-level findings -> their PO IDs; invoice-level findings -> the parent PO of each invoice when the
+    mapping is known (else the invoice ID); missed_rebate -> its contract:quarter key.
+    """
+    rec_ids = [str(r) for r in (f.get("record_ids") or []) if str(r).strip()]
+    if f.get("issue_type") in ("invoice_po_mismatch", "duplicate_invoice"):
+        return {po_map.get(rid, rid) for rid in rec_ids}
+    return set(rec_ids)
+
+
+def _overlap_kind(group: list[dict], keys_by_fid: dict[str, set[str]]) -> str:
+    """Describe how the findings in one connected group overlap (for transparent disclosure)."""
+    key_sets = [frozenset(keys_by_fid[f["finding_id"]]) for f in group]
+    if len(set(key_sets)) == 1:
+        return "identical_transactions"
+    ordered = sorted(key_sets, key=len)
+    if all(ordered[i] <= ordered[i + 1] for i in range(len(ordered) - 1)):
+        return "nested_subset"
+    return "partial_overlap"
+
+
+def analyze_exposure(findings: list[dict], po_for_invoice: dict[str, str] | None = None) -> dict:
+    """Compute gross verified exposure and a conservative overlap-adjusted estimate.
+
+    - Every individual finding keeps its own verified dollar amount; gross exposure is their sum.
+    - Each verified finding is mapped to the set of underlying transaction keys it touches (see
+      _transaction_keys). Findings that share any key - directly or through a chain of shared keys -
+      form one overlap group (connected components, so supersets and partial overlaps are caught).
+    - A group with one finding is independent and contributes its full amount (exact).
+    - A group with 2+ findings contributes max(verified amount) as a CONSERVATIVE ESTIMATE. This avoids
+      double counting a shared transaction but is not an exact economic deduplication: when findings
+      in a group also carry independent impacts (e.g. a partial overlap [A,B] + [B,C], or a duplicate
+      payment plus a price overcharge on the same PO) the true figure lies between the estimate and gross.
+    - `estimate_is_exact` is True only when no overlap groups exist.
     """
     po_map = po_for_invoice or {}
     verified = [
@@ -95,41 +121,57 @@ def analyze_exposure(findings: list[dict], po_for_invoice: dict[str, str] | None
     ]
     gross = round(sum(float(f["verification"]["computed_amount_usd"]) for f in verified), 2)
 
-    # Group verified findings by primary underlying transaction key
-    by_tx: dict[str, list[dict]] = {}
-    for f in verified:
-        rec_ids = list(f.get("record_ids") or [])
-        itype = f.get("issue_type", "")
-        if itype in ("invoice_po_mismatch", "duplicate_invoice") and rec_ids:
-            mapped_pos = sorted({po_map.get(rid, rid) for rid in rec_ids})
-            tx_key = mapped_pos[0] if len(mapped_pos) == 1 else ";".join(mapped_pos)
-        elif rec_ids:
-            tx_key = rec_ids[0] if len(rec_ids) == 1 else ";".join(sorted(rec_ids))
-        else:
-            tx_key = f.get("finding_id", "unknown")
-        by_tx.setdefault(tx_key, []).append(f)
+    # Give every verified finding a stable identifier and its transaction-key set.
+    keyed: list[tuple[str, dict]] = []
+    for i, f in enumerate(verified):
+        fid = str(f.get("finding_id") or f"#{i}")
+        keyed.append((fid, {**f, "finding_id": fid}))
+    keys_by_fid = {fid: (_transaction_keys(f, po_map) or {f"finding:{fid}"}) for fid, f in keyed}
 
-    deduplicated = 0.0
+    # Union-find over findings that share a transaction key.
+    parent = {fid: fid for fid, _ in keyed}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    owner_of_key: dict[str, str] = {}
+    for fid, _ in keyed:
+        for k in keys_by_fid[fid]:
+            if k in owner_of_key:
+                parent[find(fid)] = find(owner_of_key[k])
+            else:
+                owner_of_key[k] = fid
+
+    groups: dict[str, list[dict]] = {}
+    for fid, f in keyed:
+        groups.setdefault(find(fid), []).append(f)
+
+    estimate = 0.0
     overlaps: list[dict] = []
-    for tx_key, grp in sorted(by_tx.items()):
+    for grp in sorted(groups.values(), key=lambda g: sorted(f["finding_id"] for f in g)):
         amounts = [float(f["verification"]["computed_amount_usd"]) for f in grp]
         if len(grp) == 1:
-            deduplicated += amounts[0]
-        else:
-            group_gross = round(sum(amounts), 2)
-            group_dedup = round(max(amounts), 2)
-            deduplicated += group_dedup
-            overlaps.append({
-                "transaction_key": tx_key,
-                "finding_ids": [f["finding_id"] for f in grp],
-                "issue_types": [f["issue_type"] for f in grp],
-                "gross_usd": group_gross,
-                "deduplicated_usd": group_dedup,
-                "overlap_adjustment_usd": round(group_gross - group_dedup, 2),
-            })
+            estimate += amounts[0]
+            continue
+        group_gross = round(sum(amounts), 2)
+        group_est = round(max(amounts), 2)
+        estimate += group_est
+        tx_keys = sorted(set().union(*(keys_by_fid[f["finding_id"]] for f in grp)))
+        overlaps.append({
+            "transaction_key": ";".join(tx_keys),
+            "finding_ids": [f["finding_id"] for f in grp],
+            "issue_types": [f["issue_type"] for f in grp],
+            "overlap_kind": _overlap_kind(grp, keys_by_fid),
+            "gross_usd": group_gross,
+            "deduplicated_usd": group_est,          # conservative estimate (max), not exact
+            "overlap_adjustment_usd": round(group_gross - group_est, 2),
+        })
 
-    deduplicated = round(deduplicated, 2)
-    overlap_adj = round(gross - deduplicated, 2)
+    estimate = round(estimate, 2)
+    overlap_adj = round(gross - estimate, 2)
 
     # Flag contract-level rebate/overcharge interaction transparently without altering amounts
     price_contracts = {f.get("contract_id") for f in verified if f.get("issue_type") == "price_above_contract" and f.get("contract_id")}
@@ -143,23 +185,26 @@ def analyze_exposure(findings: list[dict], po_for_invoice: dict[str, str] | None
 
     if overlaps:
         note = (
-            f"Identified {len(overlaps)} overlapping transaction(s) shared across multiple verified findings "
-            f"(gross sum ${gross:,.2f} vs. conservative maximum-per-overlapping-transaction estimate ${deduplicated:,.2f}; "
-            "limitation: capping overlapping findings at max(amount) avoids double-counting a shared PO/invoice "
-            "but may slightly understate exposure when partial independent overcharges stack). "
-            "Detected exposure represents simulated/verified dollars at risk, not realized loss or recovered cash."
+            f"{len(overlaps)} group(s) of verified findings reference overlapping PO/invoice/rebate transactions "
+            f"(directly or through a chain of shared records). Gross sum ${gross:,.2f}; conservative overlap-adjusted "
+            f"estimate ${estimate:,.2f} (each overlapping group counted at its largest single finding). "
+            "This is an estimate, not exact deduplication: it may understate exposure when findings in a group carry "
+            "independent impacts, and gross may overstate it. Detected exposure represents simulated/verified "
+            "dollars at risk, not realized loss or recovered cash."
         )
     else:
         note = (
-            f"No transaction-level overlaps detected across {len(verified)} verified finding(s) "
-            f"(gross sum and conservative deduplicated estimate both ${gross:,.2f}; independent findings are preserved in full). "
+            f"No overlapping transactions across {len(verified)} verified finding(s); gross sum and overlap-adjusted "
+            f"figure are both ${gross:,.2f} (findings are independent and preserved in full). "
             "Detected exposure represents simulated/verified dollars at risk, not realized loss or recovered cash."
         )
 
     return {
         "verified_finding_count": len(verified),
         "gross_verified_exposure_usd": gross,
-        "deduplicated_exposure_usd": deduplicated,
+        "deduplicated_exposure_usd": estimate,      # backward-compatible key: conservative overlap-adjusted estimate
+        "conservative_exposure_estimate_usd": estimate,
+        "estimate_is_exact": not overlaps,
         "overlap_adjustment_usd": overlap_adj,
         "overlap_count": len(overlaps),
         "overlapping_transactions": overlaps,

@@ -130,7 +130,7 @@ def build_markdown_report(
         "",
         f"- **Total findings recorded:** {len(findings)} ({exp['verified_finding_count']} deterministically verified)",
         f"- **Gross verified exposure (sum of findings):** **${exp['gross_verified_exposure_usd']:,.2f}**",
-        f"- **Deduplicated estimated exposure (non-overlapping transactions):** **${exp['deduplicated_exposure_usd']:,.2f}** ({exp['overlap_count']} overlapping transaction(s))",
+        f"- **{'Overlap-adjusted exposure (no overlaps; equals gross)' if exp['estimate_is_exact'] else 'Conservative overlap-adjusted estimate (not exact deduplication)'}:** **${exp['deduplicated_exposure_usd']:,.2f}** ({exp['overlap_count']} overlapping group(s))",
         f"- **Human review status:** {approved} approved · {rejected} rejected · {pending} pending review · {auto_acc} auto-accepted",
         "",
         f"*{exp['methodology_note']}*",
@@ -141,15 +141,15 @@ def build_markdown_report(
     if exp["overlapping_transactions"]:
         lines += [
             "",
-            "### Overlapping Financial Findings",
+            "### Overlapping Financial Findings (Conservative Estimate)",
             "",
-            "| Transaction Key | Findings | Policy Types | Gross ($) | Deduplicated ($) | Overlap Adj. ($) |",
-            "|---|---|---|---:|---:|---:|",
+            "| Transaction Keys | Findings | Policy Types | Overlap Kind | Gross ($) | Conservative Estimate ($) | Overlap Adj. ($) |",
+            "|---|---|---|---|---:|---:|---:|",
         ]
         for ov in exp["overlapping_transactions"]:
             lines.append(
                 f"| `{ov['transaction_key']}` | {', '.join(ov['finding_ids'])} | "
-                f"{', '.join(ISSUE_LABELS.get(t, t) for t in ov['issue_types'])} | "
+                f"{', '.join(ISSUE_LABELS.get(t, t) for t in ov['issue_types'])} | {ov.get('overlap_kind', '')} | "
                 f"${ov['gross_usd']:,.2f} | ${ov['deduplicated_usd']:,.2f} | ${ov['overlap_adjustment_usd']:,.2f} |"
             )
 

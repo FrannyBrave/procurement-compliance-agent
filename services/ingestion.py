@@ -537,6 +537,9 @@ def run_deterministic_precheck(
     Every candidate finding is independently verified via agent.verify.verify_finding() against the
     read-only SQLite database and extracted contract terms.
     """
+    for value in (date_from, date_to):
+        if value:
+            date.fromisoformat(value)   # raises ValueError on malformed scope dates
     t0 = time.monotonic()
     allowed = list(supported_policies) if supported_policies is not None else list(ISSUE_TYPES)
     selected = [t for t in (issue_types or allowed) if t in allowed]

@@ -7,3 +7,7 @@ backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#F4F6F9"
 textColor = "#1F2937"
 font = "sans serif"
+
+[server]
+# Matches PROCUREAI_MAX_UPLOAD_BYTES (5 MB); application-level validation still applies.
+maxUploadSize = 5

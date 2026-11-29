@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 import os
 import re
@@ -166,6 +166,9 @@ def run_agent(task: str, mode: str = "ask", state: RunState | None = None,
                        started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                        execution_mode="live", dataset_id=dataset_id, audit_scope=audit_scope or {})
     t_start = time.monotonic()
+    # Findings already in a reused state (earlier Ask turns) are context, not output of this run.
+    findings_before = dict(state.findings)
+    drafts_before = len(state.drafts)
     messages: list[dict] = [{"role": "user", "content": task}]
     out_of_budget = False
 
@@ -293,8 +296,10 @@ def run_agent(task: str, mode: str = "ask", state: RunState | None = None,
         result.error = _redact_error(f"Unexpected execution failure ({type(e).__name__}): {e}")
 
     # Preserve partial findings even on failed, interrupted, or budget-exhausted runs.
-    result.findings = list(state.findings.values())
-    result.drafts = state.drafts
+    # Persist only findings recorded (or re-recorded) during THIS run, so repeated Ask turns never
+    # re-attribute earlier findings to a new run.
+    result.findings = [f for fid, f in state.findings.items() if findings_before.get(fid) is not f]
+    result.drafts = state.drafts[drafts_before:]
     result.cost_usd = round(result.cost_usd, 4)
     result.duration_s = round(time.monotonic() - t_start, 1)
     _emit(on_event, result, "done", status=result.status, error=result.error, error_category=result.error_category)
@@ -315,8 +320,14 @@ def save_run(result: RunResult) -> str:
 def run_audit(issue_types: list[str] | None = None, supplier_ids: list[str] | None = None,
               date_from: str = "", date_to: str = "", state: RunState | None = None, **kwargs) -> RunResult:
     state = state or RunState()
+    for value in (date_from, date_to):
+        if value:
+            date.fromisoformat(value)   # raises ValueError on malformed scope dates
     if issue_types:
         state.allowed_issue_types = list(issue_types)
+    if supplier_ids:
+        state.allowed_supplier_ids = list(supplier_ids)
+    state.scope_date_from, state.scope_date_to = date_from or "", date_to or ""
     scope = {
         "issue_types": list(issue_types) if issue_types else [],
         "supplier_ids": list(supplier_ids) if supplier_ids else [],
@@ -334,6 +345,16 @@ def run_ask(question: str, state: RunState | None = None, **kwargs) -> RunResult
         context = "\n".join(f"- {f['finding_id']}: {f['issue_type']} {', '.join(f['record_ids'])} "
                             f"${(f['verification']['computed_amount_usd'] or 0):,.2f}" for f in state.findings.values())
     return run_agent(prompts.ask_task(question, context), mode="ask", state=state, **kwargs)
+
+
+def run_draft_email(finding: dict, question: str, state: RunState | None = None, **kwargs) -> RunResult:
+    """Draft-only supplier email for one stored finding. Recording new findings is disabled."""
+    state = state or RunState()
+    state.findings = {finding["finding_id"]: finding}
+    state.allowed_issue_types = []          # draft runs never create compliance findings
+    task = (question.strip() + "\n\nThis is a draft-only request: save the draft with draft_supplier_email. "
+            "Do not record new findings. Nothing is sent to the supplier.")
+    return run_agent(task, mode="draft", state=state, **kwargs)
 
 
 # ---------------------------------------------------------------- CLI

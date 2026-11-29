@@ -92,12 +92,82 @@ def verify_finding(finding: dict, terms: dict[str, dict] | None = None,
         "missed_rebate": _check_rebate,
     }[issue_type]
     status, computed, notes = checker(ids, terms, db_path, authorized_dir)
+    if status == "verified" and finding.get("supplier_id") is not None:
+        mismatch = _supplier_mismatch(str(finding.get("supplier_id") or "").strip(), issue_type, ids,
+                                      db_path, authorized_dir)
+        if mismatch:
+            return _result("not_supported", None, notes + [mismatch])
     if status == "verified":
         claimed = float(finding.get("amount_at_risk_usd") or 0)
         if abs(claimed - computed) > max(1.0, 0.01 * abs(computed)):
             status = "amount_mismatch"
             notes.append(f"Claimed ${claimed:,.2f} but records show ${computed:,.2f}.")
     return _result(status, computed, notes)
+
+
+# ---------------------------------------------------------------- record attribution & scope context
+
+def record_context(issue_type: str, ids: list[str], db_path: Path | None = None,
+                   authorized_dir: Path | None = None) -> dict:
+    """Authoritative supplier and date context of the records a finding cites.
+
+    Date semantics per policy:
+      price_above_contract, off_contract, expired_contract -> purchase_orders.po_date
+      invoice_po_mismatch, duplicate_invoice               -> invoices.invoice_date (cited invoices only)
+      missed_rebate                                        -> the cited calendar quarter (start, end);
+                                                              supplier = the contract's supplier
+    Returns {"records": [{"id", "supplier_id", "start", "end"}], "unresolved": [ids]}.
+    """
+    ids = [str(i).strip() for i in ids if str(i).strip()]
+    records, unresolved = [], []
+    if issue_type in ("price_above_contract", "off_contract", "expired_contract"):
+        found = _pos(ids, db_path=db_path, authorized_dir=authorized_dir) if ids else {}
+        for i in ids:
+            r = found.get(i)
+            if r is None:
+                unresolved.append(i)
+            else:
+                records.append({"id": i, "supplier_id": r["supplier_id"], "start": r["po_date"], "end": r["po_date"]})
+    elif issue_type in ("invoice_po_mismatch", "duplicate_invoice"):
+        inv_ids = [i for i in ids if i.startswith("INV-")] if issue_type == "invoice_po_mismatch" else ids
+        found = _invoices(inv_ids, db_path=db_path, authorized_dir=authorized_dir) if inv_ids else {}
+        for i in inv_ids:
+            r = found.get(i)
+            if r is None:
+                unresolved.append(i)
+            else:
+                records.append({"id": i, "supplier_id": r["supplier_id"], "start": r["invoice_date"],
+                                "end": r["invoice_date"]})
+        if not inv_ids:
+            unresolved.extend(ids)
+    elif issue_type == "missed_rebate":
+        for key in ids:
+            m = re.fullmatch(r"(C\d{2}):(\d{4})(Q[1-4])", key)
+            c = fetch_all("SELECT supplier_id FROM contracts WHERE contract_id = ?", (m.group(1),),
+                          db_path=db_path, authorized_dir=authorized_dir) if m else []
+            if not c:
+                unresolved.append(key)
+                continue
+            year, q = m.group(2), m.group(3)
+            records.append({"id": key, "supplier_id": c[0]["supplier_id"],
+                            "start": f"{year}-{QUARTERS[q][0]}", "end": f"{year}-{QUARTERS[q][1]}"})
+    else:
+        unresolved.extend(ids)
+    return {"records": records, "unresolved": unresolved}
+
+
+def _supplier_mismatch(claimed: str, issue_type: str, ids: list[str], db_path: Path | None,
+                       authorized_dir: Path | None) -> str | None:
+    """Return a note if the finding's supplier_id is unknown or does not match the cited records."""
+    ctx = record_context(issue_type, ids, db_path=db_path, authorized_dir=authorized_dir)
+    actual = sorted({r["supplier_id"] for r in ctx["records"]})
+    known = fetch_all("SELECT 1 FROM suppliers WHERE supplier_id = ?", (claimed,),
+                      db_path=db_path, authorized_dir=authorized_dir)
+    if not known:
+        return f"Unknown supplier_id {claimed!r}; the cited records belong to {', '.join(actual) or 'no supplier'}."
+    if actual != [claimed]:
+        return f"supplier_id {claimed!r} does not match the cited records ({', '.join(actual) or 'none'})."
+    return None
 
 
 # ---------------------------------------------------------------- per-type checks

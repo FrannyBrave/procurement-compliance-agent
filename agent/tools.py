@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 
 from . import config, db
-from .verify import ISSUE_TYPES, load_terms, verify_finding
+from .verify import ISSUE_TYPES, load_terms, record_context, verify_finding
 
 
 class ToolError(Exception):
@@ -31,6 +31,9 @@ class RunState:
     db_path: Path | None = None
     authorized_db_dir: Path | None = None
     allowed_issue_types: list[str] | None = None
+    allowed_supplier_ids: list[str] | None = None   # None = no supplier restriction
+    scope_date_from: str = ""                      # ISO dates; "" = unbounded
+    scope_date_to: str = ""
 
     def next_id(self) -> str:
         self._seq += 1
@@ -191,6 +194,33 @@ def get_contract_terms(state: RunState, contract_id: str) -> dict:
     return terms[cid]
 
 
+def _enforce_scope(state: RunState, issue_type: str, supplier_id: str, ids: list[str]) -> None:
+    """Reject findings outside the active supplier/date audit scope, using authoritative record data.
+
+    Only the recorded finding is scope-checked; read-only queries are not restricted by this.
+    """
+    suppliers = state.allowed_supplier_ids
+    date_from, date_to = state.scope_date_from, state.scope_date_to
+    if not suppliers and not date_from and not date_to:
+        return
+    ctx = record_context(issue_type, ids, db_path=state.db_path, authorized_dir=state.authorized_db_dir)
+    if ctx["unresolved"]:
+        raise ToolError(f"Cannot confirm audit scope: unknown record IDs {', '.join(ctx['unresolved'])}. "
+                        "Cite record IDs returned by your queries.")
+    if suppliers:
+        if supplier_id not in suppliers:
+            raise ToolError(f"supplier_id {supplier_id!r} is outside the active audit scope ({suppliers}).")
+        outside = [r["id"] for r in ctx["records"] if r["supplier_id"] not in suppliers]
+        if outside:
+            raise ToolError(f"Records {', '.join(outside)} belong to suppliers outside the active audit scope.")
+    for r in ctx["records"]:
+        # Single-date records must fall inside the range; rebate quarters must overlap it.
+        if (date_from and r["end"] < date_from) or (date_to and r["start"] > date_to):
+            raise ToolError(f"Record {r['id']} ({r['start']}"
+                            f"{'' if r['start'] == r['end'] else ' to ' + r['end']}) is outside the active audit "
+                            f"date scope ({date_from or 'start'} to {date_to or 'end'}).")
+
+
 def record_finding(state: RunState, issue_type: str, supplier_id: str, contract_id: str,
                    record_ids: list[str], amount_at_risk_usd: float, evidence: str,
                    contract_clause: str, confidence: float) -> dict:
@@ -203,6 +233,7 @@ def record_finding(state: RunState, issue_type: str, supplier_id: str, contract_
         raise ToolError("Cite at least one record ID.")
     if not 0 <= confidence <= 1:
         raise ToolError("confidence must be between 0 and 1.")
+    _enforce_scope(state, issue_type, supplier_id.strip(), ids)
     finding = {
         "issue_type": issue_type, "supplier_id": supplier_id.strip(), "contract_id": contract_id.strip(),
         "record_ids": ids, "amount_at_risk_usd": round(float(amount_at_risk_usd), 2),

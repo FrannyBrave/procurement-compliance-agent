@@ -23,7 +23,6 @@ import streamlit as st
 
 from agent import config
 from agent.db import fetch_all
-from agent.tools import RunState
 from agent.verify import ISSUE_TYPES
 from services.ingestion import (
     REQUIRED_COLUMNS,
@@ -45,6 +44,7 @@ from services.reports import (
 )
 from services.security import can_run_live_api, redact_secrets
 from services.storage import OpsStore, get_store
+from services.live_runs import ask_state_for, dataset_run_state, draft_supplier_email, persist_live_run
 
 st.set_page_config(
     page_title="ProcureAI — Procurement Compliance Platform",
@@ -103,7 +103,8 @@ if "session_id" not in ss:
 ss.setdefault("active_dataset_id", "baseline")
 ss.setdefault("selected_run_id", None)
 ss.setdefault("chat", [])
-ss.setdefault("ask_run_state", RunState())
+ss.setdefault("ask_run_state", None)
+ss.setdefault("ask_dataset_id", None)
 ss.setdefault("reviewer_id", "Procurement Reviewer")
 
 try:
@@ -310,7 +311,8 @@ with st.sidebar:
     # Clear live chat state when toggling between live and demo so sessions never share mutable chat state
     if ss.get("live_enabled") != live_enabled:
         ss.chat = []
-        ss.ask_run_state = RunState()
+        ss.ask_run_state = None
+        ss.ask_dataset_id = None
         ss.live_enabled = live_enabled
 
     st.divider()
@@ -366,9 +368,9 @@ if page == "Overview Dashboard":
     k4.metric("Recorded Runs", len(all_runs))
     if latest_exp["overlap_count"] > 0:
         st.caption(
-            f"Deduplicated exposure shown (${latest_exp['deduplicated_exposure_usd']:,.2f}); "
-            f"gross sum across findings is ${latest_exp['gross_verified_exposure_usd']:,.2f} "
-            f"({latest_exp['overlap_count']} overlapping transaction(s))."
+            f"Conservative overlap-adjusted estimate shown (${latest_exp['deduplicated_exposure_usd']:,.2f}; "
+            f"not exact deduplication); gross sum across findings is ${latest_exp['gross_verified_exposure_usd']:,.2f} "
+            f"({latest_exp['overlap_count']} overlapping group(s))."
         )
 
     if latest and latest_findings:
@@ -660,11 +662,7 @@ elif page == "Compliance Audit":
             st.error(reason_now)
         else:
             from agent.loop import run_audit
-            rstate = RunState(
-                db_path=Path(target_ds["db_path"]),
-                authorized_db_dir=store.uploads_dir,
-                allowed_issue_types=selected_policies,
-            )
+            rstate = dataset_run_state(store, target_ds, allowed_issue_types=selected_policies)
             try:
                 res = live_run(
                     run_audit,
@@ -676,27 +674,14 @@ elif page == "Compliance Audit":
                     date_to=date_to.strip(),
                     dataset_id=target_ds["dataset_id"],
                 )
-                rc = target_ds["row_counts"]
-                scope_n = rc.get("purchase_orders", 0) + rc.get("invoices", 0) + rc.get("credits", 0)
-                store.save_run(
-                    res,
-                    execution_mode="live",
-                    dataset_id=target_ds["dataset_id"],
-                    dataset_label=target_ds["label"],
-                    audit_scope=res.get("audit_scope"),
-                    scope_records_count=scope_n,
-                )
-                store.log_event(
-                    "INFO" if res["status"] == "completed" else "WARNING",
-                    "api",
-                    f"Live audit {res['run_id']} finished with status {res['status']}",
-                    run_id=res["run_id"],
-                )
+                persist_live_run(store, res, target_ds)
                 ss.selected_run_id = res["run_id"]
                 st.rerun()
             except PermissionError as exc:
                 st.error(str(exc))
                 store.log_event("WARNING", "security", f"Blocked unauthorized live audit attempt: {exc}")
+            except ValueError:
+                st.error("Invalid scope date. Use YYYY-MM-DD.")
 
     st.divider()
     audit_runs = [r for r in store.list_runs(limit=100) if r["mode"] in ("audit", "precheck")]
@@ -819,7 +804,10 @@ elif page == "Ask (Spend Q&A)":
                 st.error(reason_now)
             else:
                 from agent.loop import run_ask
-                ss.ask_run_state.db_path = Path(active_ds["db_path"])
+                ask_state, was_reset = ask_state_for(store, active_ds, ss.ask_run_state, ss.ask_dataset_id)
+                if was_reset and ss.chat:
+                    ss.chat = []   # findings context from another dataset is never carried over
+                ss.ask_run_state, ss.ask_dataset_id = ask_state, active_ds["dataset_id"]
                 with st.chat_message("user"):
                     st.markdown(question)
                 with st.chat_message("assistant"):
@@ -827,19 +815,11 @@ elif page == "Ask (Spend Q&A)":
                         run_ask,
                         "Analyzing procurement records…",
                         question=question,
-                        state=ss.ask_run_state,
+                        state=ask_state,
                         dataset_id=active_ds["dataset_id"],
                     )
                     st.markdown(res["final_text"] or res["error"])
-                rc = active_ds["row_counts"]
-                scope_n = rc.get("purchase_orders", 0) + rc.get("invoices", 0) + rc.get("credits", 0)
-                store.save_run(
-                    res,
-                    execution_mode="live",
-                    dataset_id=active_ds["dataset_id"],
-                    dataset_label=active_ds["label"],
-                    scope_records_count=scope_n,
-                )
+                persist_live_run(store, res, active_ds)
                 ss.chat.append({
                     "q": question,
                     "answer": res["final_text"] or res["error"],
@@ -982,21 +962,24 @@ elif page == "Human Review Queue":
                         key=f"draft_{chosen_run_id}_{f['finding_id']}",
                         width="stretch",
                     ):
-                        from agent.loop import run_ask
-                        tmp_state = RunState(findings={f["finding_id"]: f})
-                        res = live_run(
-                            run_ask,
-                            "Drafting supplier dispute email…",
-                            state=tmp_state,
-                            question=(
-                                f"Draft a concise, professional dispute email to {sname} for finding "
-                                f"{f['finding_id']} ({ISSUE_LABELS.get(f['issue_type'], f['issue_type'])}, "
-                                f"records {', '.join(f['record_ids'])}) and save it with draft_supplier_email."
-                            ),
-                        )
-                        for d in res.get("drafts") or []:
-                            store.save_draft_for_run(chosen_run_id, d)
-                        st.rerun()
+                        from agent.loop import run_draft_email
+                        run_ds = dataset_options().get(run["dataset_id"])
+                        if run_ds is None:
+                            st.error("The dataset for this run is no longer available in this session.")
+                        else:
+                            try:
+                                draft_supplier_email(
+                                    store, run, f, run_ds,
+                                    question=(
+                                        f"Draft a concise, professional dispute email to {sname} for finding "
+                                        f"{f['finding_id']} ({ISSUE_LABELS.get(f['issue_type'], f['issue_type'])}, "
+                                        f"records {', '.join(f['record_ids'])}) and save it with draft_supplier_email."
+                                    ),
+                                    runner=lambda **kw: live_run(run_draft_email, "Drafting supplier dispute email…", **kw),
+                                )
+                                st.rerun()
+                            except PermissionError as exc:
+                                st.error(str(exc))
 
                 if f.get("decision_history"):
                     with st.expander(f"Decision Audit Trail ({len(f['decision_history'])} entry/entries)"):

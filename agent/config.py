@@ -39,8 +39,9 @@ API_TIMEOUT_SECONDS = float(os.getenv("AGENT_API_TIMEOUT_S", "90.0"))
 SQL_ROW_LIMIT = 200
 SQL_TIMEOUT_SECONDS = 5
 REVIEW_CONFIDENCE_THRESHOLD = 0.8   # below this, a finding goes to the review queue even if verified
-PUBLIC_DEMO_MODE = os.getenv("PROCUREAI_PUBLIC_DEMO", "0") == "1"
-DISABLE_LIVE = os.getenv("AGENT_DISABLE_LIVE", "0") == "1" or PUBLIC_DEMO_MODE
+# Restrictive safety flags. Parsed fail-safe: see parse_restrictive_flag() below.
+# These module-level values reflect the process environment at import time; is_public_demo() and
+# live_execution_allowed() re-read the environment and Streamlit secrets on every call.
 
 # Upload and session guardrails
 MAX_UPLOAD_BYTES = int(os.getenv("PROCUREAI_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024)))
@@ -57,37 +58,93 @@ PRICING = {
 }
 
 
-def _setting(name: str, default: str = "") -> str:
-    """Read a config flag from environment first, falling back to Streamlit secrets if active."""
-    val = os.getenv(name)
-    if val is not None:
-        return val
+_TRUE_VALUES = {"1", "true", "yes", "on"}
+_FALSE_VALUES = {"0", "false", "no", "off"}
+
+
+def parse_restrictive_flag(raw) -> tuple[bool, bool]:
+    """Interpret one value of a restrictive safety flag. Returns (restrict, malformed).
+
+    Accepted: booleans (TOML true/false), integers 0/1, and the strings 1/0, true/false, yes/no,
+    on/off (case-insensitive, surrounding whitespace ignored). An unset or empty value means "not set".
+    Anything else is malformed and fails SAFE: it is treated as restrictive (True).
+    """
+    if raw is None:
+        return False, False
+    if isinstance(raw, bool):
+        return raw, False
+    if isinstance(raw, int):
+        if raw in (0, 1):
+            return bool(raw), False
+        return True, True
+    text = str(raw).strip().lower()
+    if text == "":
+        return False, False
+    if text in _TRUE_VALUES:
+        return True, False
+    if text in _FALSE_VALUES:
+        return False, False
+    return True, True
+
+
+def _setting_sources(name: str) -> list:
+    """Every raw value configured for name: process environment first, then Streamlit secrets."""
+    values = []
+    env_val = os.getenv(name)
+    if env_val is not None:
+        values.append(env_val)
     try:
         import sys
-        if "streamlit" in sys.modules:
-            st_mod = sys.modules["streamlit"]
-            if name in st_mod.secrets:
-                return str(st_mod.secrets[name])
+        st_mod = sys.modules.get("streamlit")
+        if st_mod is not None and name in st_mod.secrets:
+            values.append(st_mod.secrets[name])
     except Exception:
         pass
-    return default
+    return values
+
+
+def _setting(name: str, default: str = "") -> str:
+    """Read a non-safety config value from environment first, falling back to Streamlit secrets."""
+    values = _setting_sources(name)
+    return str(values[0]) if values else default
+
+
+def restrictive_flag(name: str) -> bool:
+    """True if ANY configured source enables (or malformedly sets) the restrictive flag.
+
+    A restrictive value in one source can never be overridden by a permissive value in another.
+    """
+    return any(parse_restrictive_flag(v)[0] for v in _setting_sources(name))
+
+
+def config_warnings() -> list[str]:
+    """Human-readable notes about malformed safety flags (values are never echoed)."""
+    notes = []
+    for name in ("PROCUREAI_PUBLIC_DEMO", "AGENT_DISABLE_LIVE"):
+        if any(parse_restrictive_flag(v)[1] for v in _setting_sources(name)):
+            notes.append(f"{name} has an unrecognized value; it is treated as enabled (restrictive).")
+    return notes
 
 
 def is_public_demo() -> bool:
-    """True when running in session-isolated public demonstration mode."""
-    return PUBLIC_DEMO_MODE or _setting("PROCUREAI_PUBLIC_DEMO", "0") == "1"
+    """True when running in session-isolated public demonstration mode (fail-safe)."""
+    return PUBLIC_DEMO_MODE or restrictive_flag("PROCUREAI_PUBLIC_DEMO")
 
 
 def live_execution_allowed() -> tuple[bool, str]:
     """Server-side check for live Anthropic API execution. Cannot be overridden by UI state."""
     if is_public_demo():
         return False, "Live Claude API execution is disabled in public demonstration mode."
-    if DISABLE_LIVE or _setting("AGENT_DISABLE_LIVE", "0") == "1":
-        return False, "Live Claude API execution is disabled by server configuration (AGENT_DISABLE_LIVE=1)."
+    if DISABLE_LIVE or restrictive_flag("AGENT_DISABLE_LIVE"):
+        return False, "Live Claude API execution is disabled by server configuration (AGENT_DISABLE_LIVE)."
     key = _setting("ANTHROPIC_API_KEY", "").strip()
     if key.lower() in _PLACEHOLDER_KEYS:
         return False, "No valid ANTHROPIC_API_KEY is configured in the local environment."
     return True, "Live Claude API execution is enabled."
+
+
+PUBLIC_DEMO_MODE = parse_restrictive_flag(os.getenv("PROCUREAI_PUBLIC_DEMO"))[0]
+DISABLE_LIVE = parse_restrictive_flag(os.getenv("AGENT_DISABLE_LIVE"))[0] or PUBLIC_DEMO_MODE
 
 
 def cost_usd(model: str, usage) -> float:
