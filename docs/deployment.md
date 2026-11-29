@@ -1,8 +1,9 @@
 # ProcureAI — Deployment Guide (Streamlit Community Cloud)
 
-## 1. Selected Hosting Architecture
+## 1. Selected Hosting Architecture & Verified Deployment
 
 - **Platform:** **Streamlit Community Cloud** (Free tier — \$0 hosting cost, native GitHub integration, encrypted Secrets UI).
+- **Verified Public Demonstration URL:** [https://procureai-compliance-demo.streamlit.app/](https://procureai-compliance-demo.streamlit.app/) *(deployed from `FrannyBrave/procurement-compliance-agent`, branch `feature/enterprise-procureai`, main file `app.py`; verified live `2026-11-28` on Streamlit Community Cloud's default Python runtime with zero exceptions)*.
 - **Public Security Posture:** Deployed strictly in **Public Demonstration Mode** (`PROCUREAI_PUBLIC_DEMO = "1"`, `AGENT_DISABLE_LIVE = "1"`, and **no `ANTHROPIC_API_KEY`** configured). Public visitors can load sample data, upload and validate synthetic CSVs, run offline deterministic policy pre-checks, explore historical AI replay, record session-isolated human review decisions, view operational monitoring, and download reports with **\$0 API spend risk**.
 
 ---
@@ -45,10 +46,11 @@
 
 ---
 
-## 5. Post-Deployment Verification Checklist
+## 5. Post-Deployment Verification Results *(Verified `2026-11-28`)*
 
-Once deployed, verify on the live `https://*.streamlit.app` URL:
-1. All 8 sidebar workflows load with zero exceptions (`Overview`, `Data Ingestion`, `Compliance Audit`, `Ask`, `Human Review Queue`, `Audit History`, `Operational Monitoring`, `Evaluations`).
-2. Sidebar displays **Public Demo · Session-Isolated** and **Run Live Claude Audit** is disabled.
-3. Sample batch ingestion, invalid CSV rejection, offline deterministic pre-check (`5` verified findings, `\$20,438.10`, `\$0.00` cost), human review decision + immutability check, and `.md`/`.csv` downloads all succeed.
-4. Opening a second fresh incognito browser session confirms full visitor data isolation.
+Verified live on [https://procureai-compliance-demo.streamlit.app/](https://procureai-compliance-demo.streamlit.app/):
+- [x] Publicly accessible without login; zero Streamlit exceptions across all 8 sidebar workflows (`Overview`, `Data Ingestion`, `Compliance Audit`, `Ask`, `Human Review Queue`, `Audit History`, `Operational Monitoring`, `Evaluations`).
+- [x] Sidebar displays **Public Demo · Session-Isolated** (`public_demo_mode = True`, `storage_mode = session_isolated_temp_sqlite`), **Run Live Claude Audit** is disabled, and `Live Paid API Cost` = `\$0.00`.
+- [x] Sample batch ingestion (`8` POs / `9` invoices / `1` credit), valid custom CSV upload (`2` POs, `3` supported PO policies, `3` invoice/rebate policies gated off), invalid CSV rejection (`2` row-level errors, no snapshot created), offline deterministic pre-check (`5` findings, `\$20,438.10`, `\$0.00` cost), human review approval + immutable check + audit trail, and `.md`/`csv` report downloads all verified.
+- [x] Independent second browser tab confirmed full cross-session visitor isolation (Tab 2 saw only clean baseline with `2` runs and `F-026` still `pending`).
+- [x] Default Streamlit Community Cloud Python runtime ran all dependencies cleanly without errors; redeployment with Python 3.14 was determined unnecessary.

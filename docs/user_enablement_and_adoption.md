@@ -7,7 +7,7 @@
 ## 1. Quick-Start Guide
 
 ### Public Demonstration Mode (Hosted or Local — Zero API Cost)
-- **Hosted URL:** *(See [deployment.md](deployment.md) / README once live on Streamlit Community Cloud.)*
+- **Hosted URL:** [https://procureai-compliance-demo.streamlit.app/](https://procureai-compliance-demo.streamlit.app/) *(verified live on Streamlit Community Cloud)*
 - **Local Public Demo Launch:**
   ```bash
   PROCUREAI_PUBLIC_DEMO=1 .venv/bin/streamlit run app.py --server.port 8501
