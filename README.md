@@ -2,6 +2,28 @@
 
 **An end-to-end AI procurement compliance platform combining Claude reasoning with deterministic financial verification, validated CSV ingestion, immutable audit records, human-in-the-loop review, and operational observability.**
 
+## Quick product preview
+
+![Executive compliance dashboard with synthetic procurement data.](docs/screenshots/01_overview_dashboard.png)
+
+*Executive compliance dashboard with synthetic procurement data.*
+
+### Architecture at a glance
+
+```mermaid
+flowchart LR
+    U["Procurement analyst"] --> UI["Streamlit app"]
+    UI --> D["Validated CSVs and read-only SQLite"]
+    UI --> A["Audit engine: Claude agent or offline checks"]
+    D --> A
+    A --> V["Deterministic policy and financial verification"]
+    V --> R["Human review and audit reports"]
+    R --> O["Session-isolated operational records"]
+```
+
+*Public demo: historical AI replay and deterministic checks; live Claude requires private configuration.*
+
+
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Streamlit_Community_Cloud-1B4F72?style=for-the-badge)](https://procureai-compliance-demo.streamlit.app/)
 [![Tests](https://img.shields.io/badge/Offline_Tests-124_Passing-1E5631?style=for-the-badge)](tests/)
 [![Dependencies](https://img.shields.io/badge/pip--audit-0_Known_CVEs-1E5631?style=for-the-badge)](docs/dependency_security_assessment.md)
